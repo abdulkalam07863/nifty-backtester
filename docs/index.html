@@ -48,6 +48,13 @@
             <input type="date" id="end" required>
           </label>
         </div>
+        <label>Strategy
+          <select id="strategy">
+            <option value="supertrend">Supertrend (default)</option>
+            <option value="triple_ema">Triple-EMA trend following</option>
+            <option value="heikin_ashi_adx_rsi">Heikin Ashi + ADX + RSI</option>
+          </select>
+        </label>
         <label>Exit rule
           <select id="exit_mode">
             <option value="fast">Fast Supertrend flip</option>
