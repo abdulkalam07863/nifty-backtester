@@ -54,6 +54,7 @@
             <option value="triple_ema">Triple-EMA trend following</option>
             <option value="heikin_ashi_adx_rsi">Heikin Ashi + ADX + RSI</option>
             <option value="amberfs">AmberFS (Blue/Red ST)</option>
+            <option value="mtf_rsi">Multi-Timeframe RSI</option>
           </select>
         </label>
         <label>Exit rule
@@ -137,6 +138,131 @@
           </div>
         </div>
         <p class="hint">Higher-timeframe RSI values are mapped only after their candle closes.</p>
+      </section>
+
+      <section class="control-group" id="mtfRsiSection">
+        <h3>Multi-Timeframe RSI filters</h3>
+        <p class="hint">Entry when all enabled timeframe RSI filters agree. Timeframes and thresholds are editable.</p>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtf_rsi_use1" checked><span>Filter 1</span></label>
+          <div class="row three">
+            <label>Timeframe
+              <select id="mtf_rsi_tf1">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H</option>
+                <option value="60m">60m</option>
+                <option value="30m">30m</option>
+                <option value="15m">15m</option>
+                <option value="5m">5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtf_rsi_period1" step="1" min="2" max="100" value="14">
+            </label>
+            <label>Long if above
+              <input type="number" id="mtf_rsi_long1" step="any" min="0" max="100" value="50">
+            </label>
+            <label>Short if below
+              <input type="number" id="mtf_rsi_short1" step="any" min="0" max="100" value="50">
+            </label>
+          </div>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtf_rsi_use2" checked><span>Filter 2</span></label>
+          <div class="row three">
+            <label>Timeframe
+              <select id="mtf_rsi_tf2">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m" selected>4H</option>
+                <option value="60m">60m</option>
+                <option value="30m">30m</option>
+                <option value="15m">15m</option>
+                <option value="5m">5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtf_rsi_period2" step="1" min="2" max="100" value="14">
+            </label>
+            <label>Long if above
+              <input type="number" id="mtf_rsi_long2" step="any" min="0" max="100" value="50">
+            </label>
+            <label>Short if below
+              <input type="number" id="mtf_rsi_short2" step="any" min="0" max="100" value="50">
+            </label>
+          </div>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtf_rsi_use3" checked><span>Filter 3</span></label>
+          <div class="row three">
+            <label>Timeframe
+              <select id="mtf_rsi_tf3">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H</option>
+                <option value="60m">60m</option>
+                <option value="30m" selected>30m</option>
+                <option value="15m">15m</option>
+                <option value="5m">5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtf_rsi_period3" step="1" min="2" max="100" value="14">
+            </label>
+            <label>Long if above
+              <input type="number" id="mtf_rsi_long3" step="any" min="0" max="100" value="50">
+            </label>
+            <label>Short if below
+              <input type="number" id="mtf_rsi_short3" step="any" min="0" max="100" value="50">
+            </label>
+          </div>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtf_rsi_use4" checked><span>Filter 4</span></label>
+          <div class="row three">
+            <label>Timeframe
+              <select id="mtf_rsi_tf4">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H</option>
+                <option value="60m">60m</option>
+                <option value="30m">30m</option>
+                <option value="15m" selected>15m</option>
+                <option value="5m">5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtf_rsi_period4" step="1" min="2" max="100" value="14">
+            </label>
+            <label>Long if above
+              <input type="number" id="mtf_rsi_long4" step="any" min="0" max="100" value="50">
+            </label>
+            <label>Short if below
+              <input type="number" id="mtf_rsi_short4" step="any" min="0" max="100" value="50">
+            </label>
+          </div>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtf_rsi_use5" checked><span>Filter 5</span></label>
+          <div class="row three">
+            <label>Timeframe
+              <select id="mtf_rsi_tf5">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H</option>
+                <option value="60m">60m</option>
+                <option value="30m">30m</option>
+                <option value="15m">15m</option>
+                <option value="5m" selected>5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtf_rsi_period5" step="1" min="2" max="100" value="14">
+            </label>
+            <label>Long if above
+              <input type="number" id="mtf_rsi_long5" step="any" min="0" max="100" value="50">
+            </label>
+            <label>Short if below
+              <input type="number" id="mtf_rsi_short5" step="any" min="0" max="100" value="50">
+            </label>
+          </div>
+        </div>
       </section>
 
       <section class="control-group">
