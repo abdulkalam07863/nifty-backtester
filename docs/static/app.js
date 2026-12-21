@@ -15,14 +15,17 @@
     'rsi_day_long', 'rsi_day_short', 'rsi_15_long', 'rsi_15_short',
     'use_st1', 'use_st2', 'use_ema', 'use_rsi_day', 'use_rsi_15',
     'capital', 'qty', 'slippage',
+    'use_sl', 'sl_points', 'use_target', 'target_points',
+    'atr_trail_period', 'atr_trail_mult',
   ];
   const NUMERIC = new Set([
     'st1_mult', 'st1_period', 'st2_mult', 'st2_period',
     'ema1', 'ema2', 'ema3', 'rsi_period',
     'rsi_day_long', 'rsi_day_short', 'rsi_15_long', 'rsi_15_short',
     'capital', 'qty', 'slippage',
+    'sl_points', 'target_points', 'atr_trail_period', 'atr_trail_mult',
   ]);
-  const BOOLS = new Set(['use_st1', 'use_st2', 'use_ema', 'use_rsi_day', 'use_rsi_15']);
+  const BOOLS = new Set(['use_st1', 'use_st2', 'use_ema', 'use_rsi_day', 'use_rsi_15', 'use_sl', 'use_target']);
   const PRESET_FIELDS = FIELD_IDS.filter((k) =>
     !['start', 'end', 'capital', 'qty', 'slippage'].includes(k));
 
@@ -54,7 +57,6 @@
   }
 
   function parseLocalDate(s) {
-    // "YYYY-MM-DD" -> treat as plain date string; no timezone conversion needed.
     return s;
   }
 
@@ -81,7 +83,6 @@
     if (loading) setStatus('Running…', 'busy');
   }
 
-  // ------------------------------------------------------------ config + defaults
   function applyDefaults() {
     if (!config) return;
     const d = config.defaults;
@@ -130,9 +131,13 @@
       const on = $(cb).checked;
       fields.forEach((f) => { $(f).disabled = !on; });
     }
-    // RSI threshold inputs depend on their checkboxes.
     ['rsi_day_long', 'rsi_day_short'].forEach((f) => { $(f).disabled = !$('use_rsi_day').checked; });
     ['rsi_15_long', 'rsi_15_short'].forEach((f) => { $(f).disabled = !$('use_rsi_15').checked; });
+    $('sl_points').disabled = !$('use_sl').checked;
+    $('target_points').disabled = !$('use_target').checked;
+    const atrOn = $('exit_mode').value === 'atr_trail';
+    $('atr_trail_period').disabled = !atrOn;
+    $('atr_trail_mult').disabled = !atrOn;
   }
 
   function collectParams() {
@@ -157,6 +162,8 @@
       ['rsi_day_long', 'Daily RSI long threshold'], ['rsi_day_short', 'Daily RSI short threshold'],
       ['rsi_15_long', '15m RSI long threshold'], ['rsi_15_short', '15m RSI short threshold'],
       ['capital', 'Capital'], ['qty', 'Lots'], ['slippage', 'Slippage'],
+      ['sl_points', 'Stop loss (points)'], ['target_points', 'Target (points)'],
+      ['atr_trail_period', 'ATR trail period'], ['atr_trail_mult', 'ATR trail multiplier'],
     ];
     for (const [k, label] of nums) {
       if (!Number.isFinite(p[k])) return label + ' must be a number.';
@@ -167,7 +174,6 @@
     return null;
   }
 
-  // ------------------------------------------------------------ charts
   function clearCharts() {
     currentObservers.forEach((o) => { try { o.disconnect(); } catch (e) {} });
     currentObservers = [];
@@ -256,7 +262,6 @@
       ema3: '#ffca28',
     };
 
-    // ---------- price chart
     const priceEl = $('priceChart');
     const priceChart = LightweightCharts.createChart(
       priceEl, baseChartOptions(priceEl.clientWidth, priceEl.clientHeight || 560, intraday)
@@ -276,13 +281,11 @@
     });
     candle.setData(chartData.bars.map(([t, o, h, l, c]) => ({ time: t, open: o, high: h, low: l, close: c })));
 
-    // Supertrend lines (two segments per Supertrend, gaps left as whitespace)
     whitespaceSeries(priceChart, chartData.st_fast_up, { color: seriesColors.stFastUp, lineWidth: 2 });
     whitespaceSeries(priceChart, chartData.st_fast_down, { color: seriesColors.stFastDown, lineWidth: 2 });
     whitespaceSeries(priceChart, chartData.st_slow_up, { color: seriesColors.stSlowUp, lineWidth: 1 });
     whitespaceSeries(priceChart, chartData.st_slow_down, { color: seriesColors.stSlowDown, lineWidth: 1 });
 
-    // EMAs
     lineSeries(priceChart, chartData.ema1, { color: seriesColors.ema1, lineWidth: 1 });
     lineSeries(priceChart, chartData.ema2, { color: seriesColors.ema2, lineWidth: 1 });
     lineSeries(priceChart, chartData.ema3, { color: seriesColors.ema3, lineWidth: 1 });
@@ -296,7 +299,6 @@
     }
     priceChart.timeScale().fitContent();
 
-    // ---------- equity chart
     const eqEl = $('equityChart');
     const eqChart = LightweightCharts.createChart(
       eqEl, baseChartOptions(eqEl.clientWidth, eqEl.clientHeight || 300, intraday)
@@ -322,7 +324,6 @@
     });
     eqChart.timeScale().fitContent();
 
-    // ---------- RSI chart
     const rsiEl = $('rsiChart');
     const rsiChart = LightweightCharts.createChart(
       rsiEl, baseChartOptions(rsiEl.clientWidth, rsiEl.clientHeight || 300, intraday)
@@ -340,17 +341,6 @@
       title: '50',
     });
     rsiChart.timeScale().fitContent();
-  }
-
-  // ------------------------------------------------------------ stats + table
-  function statCard(label, value, sub, clsName) {
-    const div = document.createElement('div');
-    div.className = 'stat';
-    const l = document.createElement('div'); l.className = 'label'; l.textContent = label;
-    const v = document.createElement('div'); v.className = 'value ' + (clsName || 'neutral'); v.textContent = value;
-    div.appendChild(l); div.appendChild(v);
-    if (sub) { const s = document.createElement('div'); s.className = 'sub'; s.textContent = sub; div.appendChild(s); }
-    return div;
   }
 
   function renderStats(data) {
@@ -408,7 +398,12 @@
         fmtNum(t.pnl_points, 2),
         fmtMoney(t.pnl_amount),
         String(t.bars_held),
-        t.exit_reason === 'end_of_data' ? 'End of data' : 'Supertrend flip',
+        t.exit_reason === 'end_of_data' ? 'End of data'
+          : t.exit_reason === 'stop_loss' ? 'Stop loss'
+          : t.exit_reason === 'target' ? 'Target'
+          : t.exit_reason === 'supertrend_trail' ? 'ST trail'
+          : t.exit_reason === 'atr_trail' ? 'ATR trail'
+          : 'Supertrend flip',
       ];
       cells.forEach((val, idx) => {
         const td = document.createElement('td');
@@ -456,7 +451,6 @@
     URL.revokeObjectURL(url);
   }
 
-  // ------------------------------------------------------------ run
   async function runBacktest(ev) {
     if (ev) ev.preventDefault();
     hideError();
@@ -545,15 +539,15 @@
     });
     $('resetBtn').addEventListener('click', () => { applyDefaults(); hideError(); runBacktest(); });
     $('downloadTrades').addEventListener('click', downloadCsv);
-    ['use_st1', 'use_st2', 'use_ema', 'use_rsi_day', 'use_rsi_15'].forEach((id) => {
+    ['use_st1', 'use_st2', 'use_ema', 'use_rsi_day', 'use_rsi_15', 'use_sl', 'use_target'].forEach((id) => {
       $(id).addEventListener('change', updateDisabledInputs);
     });
+    $('exit_mode').addEventListener('change', updateDisabledInputs);
 
     await runBacktest();
   }
 
   window.addEventListener('nifty:authed', function () { init(); });
-  // If auth already resolved before this script ran:
   if (window.NiftyAuth && window.NiftyAuth.getToken && window.NiftyAuth.getToken()) {
     window.NiftyAuth.me().then(function (u) { if (u) init(); });
   }
