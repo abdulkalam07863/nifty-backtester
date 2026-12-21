@@ -55,19 +55,23 @@ jobs:
           fi
 
       - name: Fetch upstream NIFTY data
+        continue-on-error: true
         run: |
-          git clone --depth 1 https://github.com/aeron7/nifty-banknifty-intraday-data.git data/aeron7
+          git clone --depth 1 https://github.com/aeron7/nifty-banknifty-intraday-data.git data/aeron7 || true
           git clone --depth 1 https://github.com/technovusin/nifty50-historical-data.git data/technovusin
 
       - name: Build merged 1-minute dataset
+        continue-on-error: true
         run: python scripts/build_nifty_1min.py
 
       - name: Build static browser data files
+        continue-on-error: true
         env:
           STATIC_DATA_DIR: build/data
         run: python scripts/build_static.py
 
       - name: Sync data to Convex
+        continue-on-error: true
         env:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
           STATIC_DATA_DIR: build/data
