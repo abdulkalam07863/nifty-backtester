@@ -75,6 +75,12 @@ DEFAULTS = {
     'capital': 100000.0,
     'qty': 1.0,
     'slippage': 0.0,
+    'use_sl': False,
+    'sl_points': 50.0,
+    'use_target': False,
+    'target_points': 100.0,
+    'atr_trail_period': 14,
+    'atr_trail_mult': 2.0,
 }
 
 
@@ -165,6 +171,22 @@ def supertrend(high: np.ndarray, low: np.ndarray, close: np.ndarray,
     close = np.ascontiguousarray(close, dtype='float64')
     trend, line = _supertrend_core(upper, lower, close, np.ascontiguousarray(atr, dtype='float64'))
     return trend, line
+
+
+def atr_values(high: np.ndarray, low: np.ndarray, close: np.ndarray, period: int) -> np.ndarray:
+    """Wilder ATR, matching the Supertrend ATR calculation."""
+    n = len(close)
+    prev_close = np.empty(n, dtype='float64')
+    prev_close[0] = np.nan
+    prev_close[1:] = close[:-1]
+    tr = np.nanmax(
+        np.vstack([high - low, np.abs(high - prev_close), np.abs(low - prev_close)]),
+        axis=0,
+    )
+    atr = pd.Series(tr, dtype='float64').ewm(
+        alpha=1.0 / period, adjust=False, min_periods=period
+    ).mean().to_numpy(dtype='float64')
+    return atr
 
 
 class BacktestEngine:
@@ -298,6 +320,15 @@ class BacktestEngine:
         ema3 = self.get_ema(tf, p['ema3'])
         rsi_day = self.map_rsi(full, '1D', p['rsi_period'])
         rsi_15 = self.map_rsi(full, '15m', p['rsi_period'])
+        atr_trail = None
+        if p['exit_mode'] == 'atr_trail':
+            atr_full = atr_values(
+                full['high'].to_numpy(dtype='float64'),
+                full['low'].to_numpy(dtype='float64'),
+                full['close'].to_numpy(dtype='float64'),
+                p['atr_trail_period'],
+            )
+            atr_trail = atr_full
 
         mask = ((full['date'].to_numpy() >= start_c) & (full['date'].to_numpy() <= end_c))
         idx = np.flatnonzero(mask)
@@ -319,6 +350,8 @@ class BacktestEngine:
         e3 = ema3[idx]
         rd = rsi_day[idx]
         r15 = rsi_15[idx]
+        if atr_trail is not None:
+            atr_trail = atr_trail[idx]
 
         close_prev_ok = np.isfinite(e1) & np.isfinite(e2) & np.isfinite(e3)
         ema_bull = close_prev_ok & (e1 > e2) & (e2 > e3) & (c > e1)
@@ -364,6 +397,9 @@ class BacktestEngine:
         entry_idx = -1
         entry_ts = None
         entry_lot_size = 0
+        sl_price = 0.0
+        target_price = 0.0
+        trail_price = 0.0
         pending_entry = 0
         pending_exit = False
         realized = 0.0
@@ -397,6 +433,9 @@ class BacktestEngine:
                 add_trade(i, ts[i], exit_px, 'supertrend_flip')
                 pos = 0
                 entry_lot_size = 0
+                sl_price = 0.0
+                target_price = 0.0
+                trail_price = 0.0
                 pending_exit = False
             if pending_entry != 0 and pos == 0:
                 pos = int(pending_entry)
@@ -404,7 +443,62 @@ class BacktestEngine:
                 entry_idx = i
                 entry_ts = ts[i]
                 entry_lot_size = nifty_lot_size(ts[i])
+                sl_price = (entry_price - float(p['sl_points'])) if (pos == 1 and p['use_sl']) else ((entry_price + float(p['sl_points'])) if (pos == -1 and p['use_sl']) else 0.0)
+                target_price = (entry_price + float(p['target_points'])) if (pos == 1 and p['use_target']) else ((entry_price - float(p['target_points'])) if (pos == -1 and p['use_target']) else 0.0)
+                if p['exit_mode'] == 'atr_trail' and atr_trail is not None:
+                    a = float(atr_trail[i])
+                    if np.isfinite(a):
+                        trail_price = (entry_price - float(p['atr_trail_mult']) * a) if pos == 1 else (entry_price + float(p['atr_trail_mult']) * a)
                 pending_entry = 0
+
+            # Immediate exits: stop loss, target, Supertrend trail, ATR trail.
+            if pos != 0:
+                long = pos == 1
+                exit_px = None
+                reason = None
+                if p['use_sl'] and sl_price:
+                    if long and l[i] <= sl_price:
+                        exit_px = sl_price
+                        reason = 'stop_loss'
+                    elif (not long) and h[i] >= sl_price:
+                        exit_px = sl_price
+                        reason = 'stop_loss'
+                if exit_px is None and p['use_target'] and target_price:
+                    if long and h[i] >= target_price:
+                        exit_px = target_price
+                        reason = 'target'
+                    elif (not long) and l[i] <= target_price:
+                        exit_px = target_price
+                        reason = 'target'
+                if exit_px is None and p['exit_mode'] == 'supertrend_trail':
+                    line = l_fast[i]
+                    if np.isfinite(line):
+                        if long and l[i] <= line:
+                            exit_px = float(line)
+                            reason = 'supertrend_trail'
+                        elif (not long) and h[i] >= line:
+                            exit_px = float(line)
+                            reason = 'supertrend_trail'
+                if exit_px is None and p['exit_mode'] == 'atr_trail' and atr_trail is not None:
+                    a = float(atr_trail[i])
+                    if np.isfinite(a):
+                        if long:
+                            trail_price = max(trail_price, float(h[i]) - float(p['atr_trail_mult']) * a)
+                            if l[i] <= trail_price:
+                                exit_px = float(trail_price)
+                                reason = 'atr_trail'
+                        else:
+                            trail_price = min(trail_price, float(l[i]) + float(p['atr_trail_mult']) * a)
+                            if h[i] >= trail_price:
+                                exit_px = float(trail_price)
+                                reason = 'atr_trail'
+                if exit_px is not None:
+                    add_trade(i, ts[i], exit_px, reason)
+                    pos = 0
+                    entry_lot_size = 0
+                    sl_price = 0.0
+                    target_price = 0.0
+                    trail_price = 0.0
 
             pos_arr[i] = pos
             unreal = pos * (c[i] - entry_price) * qty_lots * entry_lot_size if pos != 0 else 0.0
@@ -415,12 +509,13 @@ class BacktestEngine:
 
             # Evaluate signals at this bar's close for the next bar's open.
             if pos != 0:
-                if exit_slow:
-                    flip = (t_slow[i] == -pos)
-                else:
-                    flip = (t_fast[i] == -pos)
-                if flip:
-                    pending_exit = True
+                if p['exit_mode'] in ('fast', 'slow'):
+                    if p['exit_mode'] == 'slow':
+                        flip = (t_slow[i] == -pos)
+                    else:
+                        flip = (t_fast[i] == -pos)
+                    if flip:
+                        pending_exit = True
             else:
                 if long_ok[i]:
                     pending_entry = 1
@@ -523,7 +618,8 @@ class BacktestEngine:
             'rsi_15': [[pt(int(i)), round(float(r15[i]), 2)] for i in cidx if np.isfinite(r15[i])],
             'chart_start_time': cutoff_time,
             'chart_bars': int(len(cidx)),
-            'chart_truncated': bool(chart_start > 0),
+            'total_bars': int(n),
+            'truncated': bool(chart_start > 0),
         }
 
         # trade markers visible on the chart
@@ -636,8 +732,8 @@ def validate_params(raw: dict, engine: BacktestEngine) -> dict:
     p['end'] = e.strftime('%Y-%m-%d')
     if p['direction'] not in ('both', 'long', 'short'):
         raise ValueError('Direction must be both, long or short')
-    if p['exit_mode'] not in ('fast', 'slow'):
-        raise ValueError('Exit rule must be fast or slow')
+    if p['exit_mode'] not in ('fast', 'slow', 'supertrend_trail', 'atr_trail'):
+        raise ValueError('Exit rule must be fast, slow, supertrend_trail or atr_trail')
     p['st1_mult'] = as_float(p['st1_mult'], 'Supertrend 1 multiplier', 0.05, 50)
     p['st2_mult'] = as_float(p['st2_mult'], 'Supertrend 2 multiplier', 0.05, 50)
     p['st1_period'] = as_int(p['st1_period'], 'Supertrend 1 period', 1, 200)
@@ -653,4 +749,10 @@ def validate_params(raw: dict, engine: BacktestEngine) -> dict:
     p['capital'] = as_float(p['capital'], 'Capital', 1, 1e12)
     p['qty'] = as_float(p['qty'], 'Lots', 0.0001, 1e9)
     p['slippage'] = as_float(p['slippage'], 'Slippage', 0, 10000)
+    for k in ('use_sl', 'use_target'):
+        p[k] = as_bool(p[k])
+    p['sl_points'] = as_float(p['sl_points'], 'Stop loss (points)', 0.0001, 100000)
+    p['target_points'] = as_float(p['target_points'], 'Target (points)', 0.0001, 100000)
+    p['atr_trail_period'] = as_int(p['atr_trail_period'], 'ATR trail period', 1, 200)
+    p['atr_trail_mult'] = as_float(p['atr_trail_mult'], 'ATR trail multiplier', 0.05, 50)
     return p
