@@ -6,11 +6,54 @@ hosted free on GitHub Pages.
 
 ## Use it online
 
-Open `https://abdulkalam07863.github.io/nifty-backtester/`.
+Open https://abdulkalam07863.github.io/nifty-backtester/.
 
 No login, server, or local files are needed. The first run downloads one data file
-for the chosen timeframe (about 3 MB for 15m; about 43 MB for 1m) and the browser
+for the chosen timeframe (about 9 MB for 5m; about 3 MB for 15m) and the browser
 caches it.
+
+The page opens on the **Refined · 5m balanced** preset. Use the preset menu to
+switch between the original baseline and the refined presets.
+
+## Strategy presets
+
+| Preset | Timeframe | Direction | Supertrend 1 | Supertrend 2 | EMAs | RSI |
+|---|---|---|---|---|---|---|
+| Baseline · 15m + RSI | 15m | Long & short | 4.1 / 10 | 5.6 / 10 | 20 / 50 / 100 | Daily and 15m on |
+| Refined · 5m balanced | 5m | Long & short | 3.5 / 14 | 5.6 / 20 | 10 / 30 / 100 | Off |
+| Refined · 5m long only | 5m | Long only | 3.5 / 14 | 5.6 / 20 | 10 / 30 / 100 | Off |
+
+Entry rules for both directions: Supertrend 1 and Supertrend 2 must agree, and
+EMA 1 > EMA 2 > EMA 3 with close above EMA 1 for longs (the reverse for shorts).
+If RSI filters are on, long needs daily RSI and 15m RSI above their thresholds;
+short needs them below. Signals use the bar close; orders fill at the next bar open.
+Exit is the fast Supertrend flip by default.
+
+Timeframes: 1m, 2m, 3m, 5m, 10m, 15m, 30m, 60m, 1D.
+
+### Research results
+
+The full sweep is in [research/strategy_research.md](research/strategy_research.md).
+It covers timeframe scan, filter ablation, direction, exit rules, a Supertrend
+parameter grid, EMA grid, slippage stress and yearly results.
+
+Full period 2007-01-02 to 2026-12-18, quantity 1, capital ₹100,000, no costs:
+
+| Strategy | Return | Max drawdown | Profit factor | Trades |
+|---|---:|---:|---:|---:|
+| Baseline 15m + RSI | +11.55% | -3.53% | 1.201 | 1,184 |
+| Refined 5m balanced | +52.57% | -1.41% | 1.438 | 5,094 |
+| Refined 5m long only | +34.55% | -0.92% | 1.618 | 2,652 |
+
+Main findings:
+
+- 5m was the best timeframe; 1m-3m traded too often and lost more to costs.
+- The daily RSI filter cut returns; the 15m RSI filter was nearly redundant.
+- Long-only had lower drawdown and a higher profit factor than long & short.
+- Fast Supertrend exit beat the slow exit.
+- The refined presets stayed profitable with up to 3 points of slippage per side.
+
+For research only. Not investment advice.
 
 ## How GitHub Pages builds it
 
@@ -25,32 +68,17 @@ or weekly schedule, the workflow `.github/workflows/pages.yml`:
 4. Downloads the chart library into `docs/static/vendor/`.
 5. Publishes `docs/` to GitHub Pages.
 
-The site is served from `docs/` with Pages source set to **GitHub Actions**.
+The workflow needs **Settings → Pages → Build and deployment → Source = GitHub Actions**
+(one-time setup).
 
 ## Site files
 
 - `docs/index.html` — dashboard page
-- `docs/static/app.js` — charts, controls, table
+- `docs/static/app.js` — charts, controls, presets, table
 - `docs/static/engine.js` — browser backtest engine (same strategy rules as `backtester.py`)
 - `docs/static/style.css` — styling
 - `docs/data/` — generated at build time (binary OHLC files and `meta.json`)
-- `scripts/build_nifty_1min.py` — merges the upstream 1-minute sources
-- `scripts/build_static.py` — writes binary files for the browser engine
-- `backtester.py` — Python engine used by the data builder
-
-## Strategy
-
-- Supertrend 1: 4.1 multiplier, ATR period 10.
-- Supertrend 2: 5.6 multiplier, ATR period 10.
-- EMA 20, 50, 100.
-- Daily RSI and 15-minute RSI filters (default threshold 50).
-- Long: both Supertrends bullish, EMA 20 > EMA 50 > EMA 100 with close above EMA 20,
-  daily RSI > 50, 15m RSI > 50. Short is the reverse.
-- Signals use the bar close; orders fill at the next bar open. Exit is the fast
-  Supertrend flip by default.
-- Timeframes: 1m, 2m, 3m, 5m, 10m, 15m, 30m, 60m, 1D.
-
-For research only. Not investment advice.
+- `scripts/research_strategies.py` — research sweep that writes the strategy report
 
 ## Run locally
 
@@ -71,3 +99,12 @@ python -m http.server 3000 --directory docs
 ```
 
 Then open `http://localhost:3000/`.
+
+Run the research sweep with:
+
+```bash
+.venv/bin/python scripts/research_strategies.py
+```
+
+The optional Flask version can be started with `.venv/bin/python app.py` after the
+Python packages are installed.
