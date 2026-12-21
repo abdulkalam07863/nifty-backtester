@@ -184,13 +184,13 @@ def overlap_stats(a, t):
         'close_mean_abs': m['dclose'].mean(),
         'close_median_abs': m['dclose'].median(),
         'close_p99_abs': m['dclose'].quantile(0.99),
-        'close_max_abs': m['dclose'].max(),
+        'close_max_abr«: m['dclose'].max(),
         'close_exact_pct': (m['dclose'] < 0.001).mean() * 100,
         'close_within_0_05_pct': (m['dclose'] <= 0.05).mean() * 100,
         'close_within_0_5_pct': (m['dclose'] <= 0.5).mean() * 100,
         'close_gt_1': int((m['dclose'] > 1).sum()),
         'close_gt_10': int((m['dclose'] > 10).sum()),
-        'ohlc_max_abs': max(m['dclose'].max(), m['dhigh'].max(), m['dlow'].max(), m['dopen'].max()),
+        'ohlc_max_abr«: max(m['dclose'].max(), m['dhigh'].max(), m['dlow'].max(), m['dopen'].max()),
     }
     worst = m.nlargest(5, 'dclose')[['timestamp', 'open_a', 'high_a', 'low_a', 'close_a',
                                      'open_t', 'high_t', 'low_t', 'close_t', 'dclose']]
@@ -510,9 +510,9 @@ if bad_ohlc.sum():
 A('')
 A('### Source overlap: aeron7 vs technovusin (same canonical timestamps)\n')
 A(f'- Overlap range: {ov["start"]:%Y-%m-%d %H:%M} to {ov["end"]:%Y-%m-%d %H:%M}; {ov["bars"]:,} common bars on {ov["dates"]:,} dates')
-A(f'- Close difference: mean {ov["close_mean_abs"]:.4f}, median {ov["close_median_abs"]:.4f}, 99th percentile {ov["close_p99_abs"]:.3f}, max {ov["close_max_abs"]:.3f}')
-A(f'- Max absolute difference across O/H/L/C: {ov["ohlc_max_abs"]:.3f}')
-A(f'- Close within 0.001: {ov["close_exact_pct"]:.2f}% of bars; within 0.05: {ov["close_within_0_05_pct"]:.2f}%; within 0.5: {ov["close_within_0_5_pct"]:.2f}%; above 1.0: {ov["close_gt_1"]}; above 10: {ov["close_gt_10"]}')
+A(f'- Close difference: mean {ov["close_mean_abr«:.4f}, median {ov["somedian_abs"]:.4f}, 99th percentile {ov["some99_abr«:.3f}, max {ov["some_max_abs"]:.3f}')
+A(f'- Max absolute difference across O/H/L/C: {ov["ohlc_max_abr«:.3f}')
+A(f'- Close within 0.001: {ov["close_exact_pct"]:.2f}% of bars; within 0.05: {ov["close_within_0_05_pct"]:.2f}%; within 0.5: {ov["close_within_0_5_pct"]:.2f}%; above 1.0: {ov["some_gt_1"]}; above 10: {ov["close_gt_10"]}')
 A(f'- In the overlap range, dates only in aeron7: {len(aeron_only_dates_in_overlap)}; dates only in technovusin: {len(tech_only_dates_in_overlap)}')
 if aeron_only_dates_in_overlap:
     A('  - aeron7-only dates: ' + ', '.join(aeron_only_dates_in_overlap))
