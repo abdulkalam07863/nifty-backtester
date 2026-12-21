@@ -13,7 +13,7 @@
 
   const DEFAULTS = {
     timeframe: '15m', start: '2025-07-01', end: '2026-12-18',
-    direction: 'both', exit_mode: 'fast',
+    strategy: 'supertrend', direction: 'both', exit_mode: 'fast',
     st1_mult: 4.1, st1_period: 10, st2_mult: 5.6, st2_period: 10,
     ema1: 20, ema2: 50, ema3: 100, rsi_period: 14,
     rsi_day_long: 50.0, rsi_day_short: 50.0, rsi_15_long: 50.0, rsi_15_short: 50.0,
@@ -297,6 +297,7 @@
       throw new Error('Invalid start or end date');
     }
     if (p.start > p.end) throw new Error('Start date must be on or before end date');
+    if (!['supertrend', 'triple_ema', 'heikin_ashi_adx_rsi'].includes(p.strategy)) throw new Error('Strategy must be supertrend, triple_ema or heikin_ashi_adx_rsi');
     if (!['both', 'long', 'short'].includes(p.direction)) throw new Error('Direction must be both, long or short');
     if (!['fast', 'slow', 'supertrend_trail', 'atr_trail'].includes(p.exit_mode)) throw new Error('Exit rule must be fast, slow, supertrend_trail or atr_trail');
     p.st1_mult = asNum(p.st1_mult, 'Supertrend 1 multiplier', 0.05, 50);
@@ -352,6 +353,7 @@
   // ------------------------------------------------------------ run
   async function run(raw) {
     const p = validateParams(raw);
+    if (p.strategy === 'heikin_ashi_adx_rsi') throw new Error('Heikin Ashi + ADX + RSI is not supported in the browser engine; run the Python backtester instead.');
     const tf = p.timeframe;
     const startC = dateIntOf(p.start);
     const endC = dateIntOf(p.end);
@@ -393,6 +395,8 @@
 
     const longOk = new Uint8Array(n);
     const shortOk = new Uint8Array(n);
+    const emaBull = new Uint8Array(n);
+    const emaBear = new Uint8Array(n);
     const allowLong = p.direction === 'both' || p.direction === 'long';
     const allowShort = p.direction === 'both' || p.direction === 'short';
     for (let i = 0; i < n; i++) {
@@ -406,12 +410,14 @@
           if (tSlow[i] !== 1) lb = false;
           if (tSlow[i] !== -1) sb = false;
         }
+        const _valid = Number.isFinite(e1[i]) && Number.isFinite(e2[i]) && Number.isFinite(e3[i]);
+        const _bull = _valid && e1[i] > e2[i] && e2[i] > e3[i] && c[i] > e1[i];
+        const _bear = _valid && e1[i] < e2[i] && e2[i] < e3[i] && c[i] < e1[i];
+        emaBull[i] = _bull ? 1 : 0;
+        emaBear[i] = _bear ? 1 : 0;
         if (p.use_ema) {
-          const valid = Number.isFinite(e1[i]) && Number.isFinite(e2[i]) && Number.isFinite(e3[i]);
-          const bull = valid && e1[i] > e2[i] && e2[i] > e3[i] && c[i] > e1[i];
-          const bear = valid && e1[i] < e2[i] && e2[i] < e3[i] && c[i] < e1[i];
-          if (!bull) lb = false;
-          if (!bear) sb = false;
+          if (!_bull) lb = false;
+          if (!_bear) sb = false;
         }
         if (p.use_rsi_day) {
           if (!(Number.isFinite(rd[i]) && rd[i] > p.rsi_day_long)) lb = false;
@@ -470,7 +476,8 @@
     for (let i = 0; i < n; i++) {
       if (pendingExit && pos !== 0) {
         const exitPx = pos === 1 ? o[i] - slip : o[i] + slip;
-        addTrade(i, epoch[i], exitPx, 'supertrend_flip');
+        const peReason = p.strategy === 'triple_ema' ? 'ema_break' : 'supertrend_flip';
+        addTrade(i, epoch[i], exitPx, peReason);
         pos = 0;
         entryLotSize = 0;
         slPrice = 0;
@@ -549,6 +556,9 @@
         if (p.exit_mode === 'fast' || p.exit_mode === 'slow') {
           const flip = p.exit_mode === 'slow' ? (tSlow[i] === -pos) : (tFast[i] === -pos);
           if (flip) pendingExit = true;
+        } else if (p.strategy === 'triple_ema') {
+          const broken = (pos === 1 && !emaBull[i]) || (pos === -1 && !emaBear[i]);
+          if (broken) pendingExit = true;
         }
       } else {
         if (longOk[i]) pendingEntry = 1;
