@@ -160,6 +160,9 @@
         <p id="metaLine" class="muted">Loading data…</p>
       </div>
       <div class="topbar-right">
+        <span class="chip" id="userChip" style="display:none"></span>
+        <button type="button" id="adminBtn" class="btn ghost small-btn" style="display:none">Admin</button>
+        <button type="button" id="logoutBtn" class="btn ghost small-btn" style="display:none">Logout</button>
         <span class="chip" id="dataChip">Data: loading</span>
         <span class="chip accent" id="statusChip">Idle</span>
       </div>
@@ -244,6 +247,9 @@
 </div>
 
 <script src="static/vendor/lightweight-charts.standalone.production.js"></script>
+<script src="static/auth-config.js"></script>
+<script src="static/auth.js"></script>
+<script src="static/auth-ui.js"></script>
 <script src="static/engine.js"></script>
 <script src="static/app.js"></script>
 </body>

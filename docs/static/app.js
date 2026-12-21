@@ -505,9 +505,7 @@
 
   async function init() {
     try {
-      const res = await fetch('data/meta.json');
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      config = await res.json();
+      config = await window.NiftyAuth.fetchMeta();
       const tfSel = $('timeframe');
       tfSel.innerHTML = '';
       config.timeframes.forEach((tf) => {
@@ -554,5 +552,9 @@
     await runBacktest();
   }
 
-  window.addEventListener('DOMContentLoaded', init);
+  window.addEventListener('nifty:authed', function () { init(); });
+  // If auth already resolved before this script ran:
+  if (window.NiftyAuth && window.NiftyAuth.getToken && window.NiftyAuth.getToken()) {
+    window.NiftyAuth.me().then(function (u) { if (u) init(); });
+  }
 })();

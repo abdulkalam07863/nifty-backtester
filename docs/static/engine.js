@@ -87,10 +87,15 @@
     if (tfCache.has(tf)) return tfCache.get(tf);
     if (!fetchPromiseCache.has(tf)) {
       const pr = (async () => {
-        const url = new URL('data/nifty_' + tf + '.bin', baseUrl()).href;
-        const res = await fetch(url);
-        if (!res.ok) throw new Error('Could not load ' + tf + ' data (HTTP ' + res.status + ').');
-        const buf = await res.arrayBuffer();
+        let buf;
+        if (typeof global.NIFTY_DATA_LOADER === 'function') {
+          buf = await global.NIFTY_DATA_LOADER(tf);
+        } else {
+          const url = new URL('data/nifty_' + tf + '.bin', baseUrl()).href;
+          const res = await fetch(url);
+          if (!res.ok) throw new Error('Could not load ' + tf + ' data (HTTP ' + res.status + ').');
+          buf = await res.arrayBuffer();
+        }
         const bars = parseBars(buf);
         tfCache.set(tf, bars);
         return bars;
