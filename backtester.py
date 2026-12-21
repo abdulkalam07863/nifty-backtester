@@ -17,6 +17,31 @@ try:
 except Exception:  # numba is optional
     njit = None
 
+from datetime import date
+
+
+def nifty_lot_size(ts) -> int:
+    """NIFTY 50 futures lot size by trade date (best-effort historical)."""
+    d = pd.Timestamp(ts).date()
+    if d < date(2005, 4, 1):
+        return 200
+    if d < date(2007, 2, 23):
+        return 100
+    if d < date(2014, 10, 31):
+        return 50
+    if d < date(2015, 8, 28):
+        return 25
+    if d < date(2021, 4, 30):
+        return 75
+    if d < date(2024, 4, 26):
+        return 50
+    if d < date(2024, 11, 20):
+        return 25
+    if d < date(2026, 1, 1):
+        return 75
+    return 65
+
+
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA_PATH = os.path.join(ROOT, 'output', 'nifty_1min_2007_2026.parquet')
 
@@ -328,7 +353,7 @@ class BacktestEngine:
 
         n = len(idx)
         capital = float(p['capital'])
-        qty = float(p['qty'])
+        qty_lots = float(p['qty'])
         slip = float(p['slippage'])
         equity = np.empty(n, dtype='float64')
         pos_arr = np.zeros(n, dtype=np.int8)
@@ -338,6 +363,7 @@ class BacktestEngine:
         entry_price = 0.0
         entry_idx = -1
         entry_ts = None
+        entry_lot_size = 0
         pending_entry = 0
         pending_exit = False
         realized = 0.0
@@ -345,8 +371,9 @@ class BacktestEngine:
 
         def add_trade(exit_idx, exit_ts, exit_price, reason):
             nonlocal realized
+            lot_size = entry_lot_size or nifty_lot_size(entry_ts)
             pnl_pts = (exit_price - entry_price) * pos
-            pnl_amt = pnl_pts * qty
+            pnl_amt = pnl_pts * qty_lots * lot_size
             realized += pnl_amt
             trades.append({
                 'side': 'long' if pos == 1 else 'short',
@@ -356,6 +383,7 @@ class BacktestEngine:
                 'exit_price': round(float(exit_price), 2),
                 'pnl_points': round(float(pnl_pts), 2),
                 'pnl_amount': round(float(pnl_amt), 2),
+                'lot_size': int(lot_size),
                 'bars_held': int(exit_idx - entry_idx),
                 'exit_reason': reason,
                 'entry_idx': int(entry_idx),
@@ -368,16 +396,18 @@ class BacktestEngine:
                 exit_px = o[i] - slip if pos == 1 else o[i] + slip
                 add_trade(i, ts[i], exit_px, 'supertrend_flip')
                 pos = 0
+                entry_lot_size = 0
                 pending_exit = False
             if pending_entry != 0 and pos == 0:
                 pos = int(pending_entry)
                 entry_price = o[i] + slip if pos == 1 else o[i] - slip
                 entry_idx = i
                 entry_ts = ts[i]
+                entry_lot_size = nifty_lot_size(ts[i])
                 pending_entry = 0
 
             pos_arr[i] = pos
-            unreal = pos * (c[i] - entry_price) * qty if pos != 0 else 0.0
+            unreal = pos * (c[i] - entry_price) * qty_lots * entry_lot_size if pos != 0 else 0.0
             equity[i] = capital + realized + unreal
 
             if i == n - 1:
@@ -402,6 +432,7 @@ class BacktestEngine:
             exit_px = c[-1] - slip if pos == 1 else c[-1] + slip
             add_trade(n - 1, ts[-1], exit_px, 'end_of_data')
             pos = 0
+            entry_lot_size = 0
             equity[-1] = capital + realized
 
         # ------------------------------------------------------------ stats
@@ -492,8 +523,7 @@ class BacktestEngine:
             'rsi_15': [[pt(int(i)), round(float(r15[i]), 2)] for i in cidx if np.isfinite(r15[i])],
             'chart_start_time': cutoff_time,
             'chart_bars': int(len(cidx)),
-            'total_bars': int(n),
-            'truncated': bool(chart_start > 0),
+            'chart_truncated': bool(chart_start > 0),
         }
 
         # trade markers visible on the chart
@@ -535,6 +565,7 @@ class BacktestEngine:
                 'exit_price': t['exit_price'],
                 'pnl_points': t['pnl_points'],
                 'pnl_amount': t['pnl_amount'],
+                'lot_size': t['lot_size'],
                 'bars_held': t['bars_held'],
                 'exit_reason': t['exit_reason'],
             })
@@ -620,6 +651,6 @@ def validate_params(raw: dict, engine: BacktestEngine) -> dict:
     for k in ('use_st1', 'use_st2', 'use_ema', 'use_rsi_day', 'use_rsi_15'):
         p[k] = as_bool(p[k])
     p['capital'] = as_float(p['capital'], 'Capital', 1, 1e12)
-    p['qty'] = as_float(p['qty'], 'Quantity', 0.0001, 1e9)
+    p['qty'] = as_float(p['qty'], 'Lots', 0.0001, 1e9)
     p['slippage'] = as_float(p['slippage'], 'Slippage', 0, 10000)
     return p
