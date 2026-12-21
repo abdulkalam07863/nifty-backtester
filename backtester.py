@@ -53,8 +53,9 @@ DEFAULTS = {
     'timeframe': '15m',
     'start': '2025-07-01',
     'end': '2026-12-18',
+    'strategy': 'supertrend',     # supertrend | triple_ema | heikin_ashi_adx_rsi
     'direction': 'both',          # both | long | short
-    'exit_mode': 'fast',          # fast | slow (Supertrend flip)
+    'exit_mode': 'fast',          # fast | slow | supertrend_trail | atr_trail | ema_cross
     'st1_mult': 4.1,
     'st1_period': 10,
     'st2_mult': 5.6,
@@ -189,6 +190,54 @@ def atr_values(high: np.ndarray, low: np.ndarray, close: np.ndarray, period: int
     return atr
 
 
+def wma_values(close: np.ndarray, period: int) -> np.ndarray:
+    """Weighted moving average."""
+    n = len(close)
+    out = np.full(n, np.nan, dtype='float64')
+    w = np.arange(1, period + 1, dtype='float64')
+    denom = w.sum()
+    for i in range(period - 1, n):
+        out[i] = float(np.dot(close[i - period + 1:i + 1], w) / denom)
+    return out
+
+
+def heikin_ashi(open: np.ndarray, high: np.ndarray, low: np.ndarray, close: np.ndarray):
+    """Return (ha_open, ha_high, ha_low, ha_close)."""
+    n = len(close)
+    ha_close = (open + high + low + close) / 4.0
+    ha_open = np.empty(n, dtype='float64')
+    ha_open[0] = (open[0] + close[0]) / 2.0
+    for i in range(1, n):
+        ha_open[i] = (ha_open[i - 1] + ha_close[i - 1]) / 2.0
+    ha_high = np.maximum.reduce([high, ha_open, ha_close])
+    ha_low = np.minimum.reduce([low, ha_open, ha_close])
+    return ha_open, ha_high, ha_low, ha_close
+
+
+def adx_values(high: np.ndarray, low: np.ndarray, close: np.ndarray, period: int):
+    """Wilder ADX with +DI/-DI. Returns (adx, plus_di, minus_di)."""
+    n = len(close)
+    plus_dm = np.zeros(n, dtype='float64')
+    minus_dm = np.zeros(n, dtype='float64')
+    tr = np.zeros(n, dtype='float64')
+    for i in range(1, n):
+        up = high[i] - high[i - 1]
+        down = low[i - 1] - low[i]
+        plus_dm[i] = up if (up > down and up > 0) else 0.0
+        minus_dm[i] = down if (down > up and down > 0) else 0.0
+        tr[i] = max(high[i] - low[i], abs(high[i] - close[i - 1]), abs(low[i] - close[i - 1]))
+    alpha = 1.0 / period
+    atr_s = pd.Series(tr, dtype='float64').ewm(alpha=alpha, adjust=False, min_periods=period).mean().to_numpy(dtype='float64')
+    plus_s = pd.Series(plus_dm, dtype='float64').ewm(alpha=alpha, adjust=False, min_periods=period).mean().to_numpy(dtype='float64')
+    minus_s = pd.Series(minus_dm, dtype='float64').ewm(alpha=alpha, adjust=False, min_periods=period).mean().to_numpy(dtype='float64')
+    plus_di = np.where(atr_s > 0, 100.0 * plus_s / atr_s, 0.0)
+    minus_di = np.where(atr_s > 0, 100.0 * minus_s / atr_s, 0.0)
+    denom = plus_di + minus_di
+    dx = np.where(denom > 0, 100.0 * np.abs(plus_di - minus_di) / np.where(denom > 0, denom, 1.0), 0.0)
+    adx = pd.Series(dx, dtype='float64').ewm(alpha=alpha, adjust=False, min_periods=period).mean().to_numpy(dtype='float64')
+    return adx, plus_di, minus_di
+
+
 class BacktestEngine:
     def __init__(self, data_path: str = DATA_PATH):
         df = pd.read_parquet(data_path)
@@ -307,6 +356,10 @@ class BacktestEngine:
 
     # ------------------------------------------------------------ backtest
     def run(self, p: dict) -> dict:
+        if p.get('strategy') == 'heikin_ashi_adx_rsi':
+            return self._run_heikin_ashi(p)
+        if p.get('strategy') == 'amberfs':
+            return self._run_amberfs(p)
         tf = p['timeframe']
         start_c = pd.Timestamp(p['start']).strftime('%Y%m%d')
         end_c = pd.Timestamp(p['end']).strftime('%Y%m%d')
@@ -430,7 +483,8 @@ class BacktestEngine:
             # Execute pending orders at this bar's open.
             if pending_exit and pos != 0:
                 exit_px = o[i] - slip if pos == 1 else o[i] + slip
-                add_trade(i, ts[i], exit_px, 'supertrend_flip')
+                reason_pe = 'ema_break' if p.get('strategy') == 'triple_ema' else 'supertrend_flip'
+                add_trade(i, ts[i], exit_px, reason_pe)
                 pos = 0
                 entry_lot_size = 0
                 sl_price = 0.0
@@ -515,6 +569,10 @@ class BacktestEngine:
                     else:
                         flip = (t_fast[i] == -pos)
                     if flip:
+                        pending_exit = True
+                elif p['strategy'] == 'triple_ema':
+                    broken = (pos == 1 and not bool(ema_bull[i])) or (pos == -1 and not bool(ema_bear[i]))
+                    if broken:
                         pending_exit = True
             else:
                 if long_ok[i]:
@@ -685,6 +743,760 @@ class BacktestEngine:
             'trades': public_trades,
         }
 
+    def _run_heikin_ashi(self, p: dict) -> dict:
+        tf = '15m'
+        p = dict(p)
+        p['timeframe'] = tf
+        start_c = pd.Timestamp(p['start']).strftime('%Y%m%d')
+        end_c = pd.Timestamp(p['end']).strftime('%Y%m%d')
+
+        full = self.get_bars(tf).sort_values('timestamp').reset_index(drop=True)
+        ts_all = full['timestamp'].to_numpy()
+        o_all = full['open'].to_numpy(dtype='float64')
+        h_all = full['high'].to_numpy(dtype='float64')
+        l_all = full['low'].to_numpy(dtype='float64')
+        c_all = full['close'].to_numpy(dtype='float64')
+        dates_all = full['date'].to_numpy()
+
+        ha_o, ha_h, ha_l, ha_c = heikin_ashi(o_all, h_all, l_all, c_all)
+        adx, plus_di, minus_di = adx_values(h_all, l_all, c_all, 11)
+        rsi = wilder_rsi(c_all, 9)
+        wma = wma_values(c_all, 30)
+
+        mask = ((dates_all >= start_c) & (dates_all <= end_c))
+        idx = np.flatnonzero(mask)
+        if len(idx) == 0:
+            raise ValueError('No bars in the selected date range.')
+
+        # map arrays to selected range (keep full for warmup? use idx slice)
+        ts = ts_all[idx]
+        o = o_all[idx]
+        h = h_all[idx]
+        l = l_all[idx]
+        c = c_all[idx]
+        dates = dates_all[idx]
+        ha_o_s = ha_o[idx]
+        ha_h_s = ha_h[idx]
+        ha_l_s = ha_l[idx]
+        ha_c_s = ha_c[idx]
+        adx_s = adx[idx]
+        pdi_s = plus_di[idx]
+        mdi_s = minus_di[idx]
+        rsi_s = rsi[idx]
+        wma_s = wma[idx]
+
+        # HA strong candle flags
+        def ha_strong_bull(i):
+            body = ha_c_s[i] - ha_o_s[i]
+            rng = ha_h_s[i] - ha_l_s[i]
+            if body <= 0 or rng <= 0:
+                return False
+            if body < 0.5 * rng:
+                return False
+            # lower wick = min(open,close) - low
+            lower_wick = min(ha_o_s[i], ha_c_s[i]) - ha_l_s[i]
+            if lower_wick > 0.15 * body:
+                return False
+            return True
+        def ha_strong_bear(i):
+            body = ha_o_s[i] - ha_c_s[i]
+            rng = ha_h_s[i] - ha_l_s[i]
+            if body <= 0 or rng <= 0:
+                return False
+            if body < 0.5 * rng:
+                return False
+            upper_wick = ha_h_s[i] - max(ha_o_s[i], ha_c_s[i])
+            if upper_wick > 0.15 * body:
+                return False
+            return True
+
+        n = len(idx)
+        capital = float(p['capital'])
+        qty_lots = float(p['qty'])
+        slip = float(p['slippage'])
+        equity = np.empty(n, dtype='float64')
+        pos_arr = np.zeros(n, dtype=np.int8)
+        time_fmt = '%Y-%m-%d %H:%M'
+
+        pos = 0
+        entry_price = 0.0
+        entry_idx = -1
+        entry_ts = None
+        entry_lot_size = 0
+        sl_price = 0.0
+        target_price = 0.0
+        pending_entry = 0
+        pending_exit = False
+        realized = 0.0
+        trades = []
+        entry_bar_count = 0  # bars held
+        wma_cross_exit_armed = False
+
+        def add_trade(exit_idx, exit_ts, exit_price, reason):
+            nonlocal realized
+            lot_size = entry_lot_size or nifty_lot_size(entry_ts)
+            pnl_pts = (exit_price - entry_price) * pos
+            pnl_amt = pnl_pts * qty_lots * lot_size
+            realized += pnl_amt
+            trades.append({
+                'side': 'long' if pos == 1 else 'short',
+                'entry_time': pd.Timestamp(entry_ts).strftime(time_fmt),
+                'entry_price': round(float(entry_price), 2),
+                'exit_time': pd.Timestamp(exit_ts).strftime(time_fmt),
+                'exit_price': round(float(exit_price), 2),
+                'pnl_points': round(float(pnl_pts), 2),
+                'pnl_amount': round(float(pnl_amt), 2),
+                'lot_size': int(lot_size),
+                'bars_held': int(exit_idx - entry_idx),
+                'exit_reason': reason,
+                'entry_idx': int(entry_idx),
+                'exit_idx': int(exit_idx),
+            })
+
+        # helper: time-of-day allowed for entry
+        def entry_time_allowed(i):
+            t = pd.Timestamp(ts[i])
+            hhmm = t.hour * 100 + t.minute
+            if hhmm < 945:
+                return False
+            if 1145 <= hhmm <= 1300:
+                return False
+            if hhmm > 1415:
+                return False
+            return True
+
+        # consecutive condition counter
+        consec = 0
+        prev_consec_state = 0  # 1 long, -1 short, 0 none
+
+        for i in range(n):
+            # pending exit (WMA cross or signal) executed at open
+            if pending_exit and pos != 0:
+                exit_px = o[i] - slip if pos == 1 else o[i] + slip
+                add_trade(i, ts[i], exit_px, 'signal_exit')
+                pos = 0
+                entry_lot_size = 0
+                sl_price = 0.0
+                target_price = 0.0
+                pending_exit = False
+                consec = 0
+
+            # pending entry
+            if pending_entry != 0 and pos == 0:
+                pos = int(pending_entry)
+                entry_price = o[i] + slip if pos == 1 else o[i] - slip
+                entry_idx = i
+                entry_ts = ts[i]
+                entry_lot_size = nifty_lot_size(ts[i])
+                if pos == 1:
+                    sl_price = entry_price * (1 - 0.005)
+                    target_price = entry_price * (1 + 0.015)
+                else:
+                    sl_price = entry_price * (1 + 0.005)
+                    target_price = entry_price * (1 - 0.015)
+                pending_entry = 0
+                consec = 0
+
+            # immediate exits
+            if pos != 0:
+                long = pos == 1
+                exit_px = None
+                reason = None
+                if long:
+                    if l[i] <= sl_price:
+                        exit_px = sl_price; reason = 'stop_loss'
+                    elif h[i] >= target_price:
+                        exit_px = target_price; reason = 'target'
+                else:
+                    if h[i] >= sl_price:
+                        exit_px = sl_price; reason = 'stop_loss'
+                    elif l[i] <= target_price:
+                        exit_px = target_price; reason = 'target'
+                # WMA cross exit (after at least 2 bars held)
+                if exit_px is None and (i - entry_idx) >= 2 and i - 1 >= 0:
+                    if long and np.isfinite(wma_s[i]) and np.isfinite(wma_s[i-1]) and c[i] < wma_s[i] and c[i-1] >= wma_s[i-1]:
+                        exit_px = c[i]; reason = 'wma_cross'
+                    if (not long) and np.isfinite(wma_s[i]) and np.isfinite(wma_s[i-1]) and c[i] > wma_s[i] and c[i-1] <= wma_s[i-1]:
+                        exit_px = c[i]; reason = 'wma_cross'
+                # session close force exit: last bar of day
+                if exit_px is None:
+                    # check if next bar is different day or last bar
+                    last_of_day = (i == n - 1) or (str(ts[i])[:10] != str(ts[i+1])[:10])
+                    if last_of_day:
+                        exit_px = c[i]; reason = 'session_close'
+                if exit_px is not None:
+                    add_trade(i, ts[i], exit_px, reason)
+                    pos = 0
+                    entry_lot_size = 0
+                    sl_price = 0.0
+                    target_price = 0.0
+                    consec = 0
+
+            pos_arr[i] = pos
+            unreal = pos * (c[i] - entry_price) * qty_lots * entry_lot_size if pos != 0 else 0.0
+            equity[i] = capital + realized + unreal
+
+            if i == n - 1:
+                break
+
+            # evaluate conditions for next bar
+            # determine if a long/short signal sequence is active this bar
+            long_cond = False
+            short_cond = False
+            if entry_time_allowed(i) and np.isfinite(adx_s[i]) and np.isfinite(rsi_s[i]) and np.isfinite(wma_s[i]):
+                adx_ok = 26 <= adx_s[i] <= 45
+                adx_rising = (i >= 3 and adx_s[i] > adx_s[i-1] > adx_s[i-2] > adx_s[i-3])
+                rsi_ok_long = rsi_s[i] > 52
+                rsi_ok_short = rsi_s[i] < 48
+                di_long = (pdi_s[i] - mdi_s[i]) >= 6 and (i >= 1 and (pdi_s[i]-mdi_s[i]) > (pdi_s[i-1]-mdi_s[i-1]))
+                di_short = (mdi_s[i] - pdi_s[i]) >= 6 and (i >= 1 and (mdi_s[i]-pdi_s[i]) > (mdi_s[i-1]-pdi_s[i-1]))
+                trend_long = c[i] > wma_s[i]
+                trend_short = c[i] < wma_s[i]
+                ha_bull = ha_strong_bull(i)
+                ha_bear = ha_strong_bear(i)
+                if ha_bull and adx_ok and adx_rising and rsi_ok_long and di_long and trend_long:
+                    long_cond = True
+                if ha_bear and adx_ok and adx_rising and rsi_ok_short and di_short and trend_short:
+                    short_cond = True
+
+            if pos == 0:
+                # track consecutive
+                if long_cond:
+                    if prev_consec_state == 1:
+                        consec += 1
+                    else:
+                        consec = 1
+                        prev_consec_state = 1
+                elif short_cond:
+                    if prev_consec_state == -1:
+                        consec += 1
+                    else:
+                        consec = 1
+                        prev_consec_state = -1
+                else:
+                    consec = 0
+                    prev_consec_state = 0
+
+                # enter on 3rd consecutive bar (newly confirmed): set pending entry for next bar
+                if consec == 3:
+                    if prev_consec_state == 1:
+                        pending_entry = 1
+                    elif prev_consec_state == -1:
+                        pending_entry = -1
+                    consec = 0
+                    prev_consec_state = 0
+            else:
+                consec = 0
+                prev_consec_state = 0
+
+        # close open position at end
+        if pos != 0:
+            exit_px = c[-1] - slip if pos == 1 else c[-1] + slip
+            add_trade(n - 1, ts[-1], exit_px, 'end_of_data')
+            pos = 0
+            entry_lot_size = 0
+            equity[-1] = capital + realized
+
+        # finalize (reuse same stats/chart code by building a result manually)
+        return self._finalize_ha(p, ts, o, h, l, c, n, tf, trades, equity, pos_arr, ha_c_s, wma_s, rsi_s)
+
+    def _run_amberfs(self, p: dict) -> dict:
+        # AmberFS (Blue/Red Supertrend) strategy, mirroring the Pine script.
+        tf = p['timeframe']
+        start_c = pd.Timestamp(p['start']).strftime('%Y%m%d')
+        end_c = pd.Timestamp(p['end']).strftime('%Y%m%d')
+
+        full = self.get_bars(tf).sort_values('timestamp').reset_index(drop=True)
+        ts_all = full['timestamp'].to_numpy()
+        o_all = full['open'].to_numpy(dtype='float64')
+        h_all = full['high'].to_numpy(dtype='float64')
+        l_all = full['low'].to_numpy(dtype='float64')
+        c_all = full['close'].to_numpy(dtype='float64')
+        dates_all = full['date'].to_numpy()
+
+        # indicators (fixed params from Pine defaults)
+        st_blue_trend, st_blue_line = supertrend(h_all, l_all, c_all, 10, 4.1)
+        st_red_trend, st_red_line = supertrend(h_all, l_all, c_all, 10, 4.6)
+        ema1000 = ema_values(c_all, 1000)
+        ema20 = ema_values(c_all, 20)
+        rsi14 = wilder_rsi(c_all, 14)
+
+        # boolean trigger arrays on full history
+        nfull = len(c_all)
+        blue_bull = np.zeros(nfull, dtype=bool)
+        blue_bear = np.zeros(nfull, dtype=bool)
+        red_bull = np.zeros(nfull, dtype=bool)
+        red_bear = np.zeros(nfull, dtype=bool)
+        for i in range(nfull):
+            if np.isfinite(st_blue_line[i]):
+                blue_bull[i] = c_all[i] > st_blue_line[i]
+                blue_bear[i] = c_all[i] < st_blue_line[i]
+            if np.isfinite(st_red_line[i]):
+                red_bull[i] = c_all[i] > st_red_line[i]
+                red_bear[i] = c_all[i] < st_red_line[i]
+        blue_flip_up = np.zeros(nfull, dtype=bool)
+        red_flip_down = np.zeros(nfull, dtype=bool)
+        for i in range(1, nfull):
+            blue_flip_up[i] = blue_bull[i] and (not blue_bull[i-1])
+            red_flip_down[i] = red_bear[i] and (not red_bear[i-1])
+        buy_signal = np.zeros(nfull, dtype=bool)
+        sell_signal = np.zeros(nfull, dtype=bool)
+        for i in range(1, nfull):
+            if (np.isfinite(st_blue_line[i-1]) and np.isfinite(st_red_line[i-1])
+                    and np.isfinite(st_blue_line[i]) and np.isfinite(st_red_line[i])):
+                if st_blue_line[i-1] < st_red_line[i-1] and st_blue_line[i] >= st_red_line[i]:
+                    buy_signal[i] = True
+                if st_blue_line[i-1] > st_red_line[i-1] and st_blue_line[i] <= st_red_line[i]:
+                    sell_signal[i] = True
+        buy_anchor = blue_flip_up | buy_signal
+        sell_anchor = red_flip_down | sell_signal
+        genuine_buy = np.zeros(nfull, dtype=bool)
+        genuine_sell = np.zeros(nfull, dtype=bool)
+        for i in range(1, nfull):
+            if buy_anchor[i-1] and np.isfinite(st_red_line[i-1]) and h_all[i] > st_red_line[i-1]:
+                genuine_buy[i] = True
+            if sell_anchor[i-1] and np.isfinite(st_blue_line[i-1]) and l_all[i] < st_blue_line[i-1]:
+                genuine_sell[i] = True
+
+        entry_mode = str(p.get('entry_mode', 'Blue/Red Trend'))
+        def raw_long(i):
+            if entry_mode == 'Blue/Red Trend': return bool(blue_bull[i])
+            if entry_mode == 'Blue/Red Flips': return bool(blue_flip_up[i])
+            if entry_mode == 'Genuine Only': return bool(genuine_buy[i])
+            if entry_mode == 'Crossovers': return bool(buy_signal[i])
+            if entry_mode == 'Both': return bool(genuine_buy[i] or buy_signal[i])
+            return bool(blue_bull[i])
+        def raw_short(i):
+            if entry_mode == 'Blue/Red Trend': return bool(red_bear[i])
+            if entry_mode == 'Blue/Red Flips': return bool(red_flip_down[i])
+            if entry_mode == 'Genuine Only': return bool(genuine_sell[i])
+            if entry_mode == 'Crossovers': return bool(sell_signal[i])
+            if entry_mode == 'Both': return bool(genuine_sell[i] or sell_signal[i])
+            return bool(red_bear[i])
+
+        require_both = bool(p.get('amber_require_both', False))
+        use_ema1000 = bool(p.get('amber_use_ema1000', False))
+        use_rsi_filt = bool(p.get('amber_use_rsi', False))
+        rsi_bull_min = float(p.get('amber_rsi_bull_min', 50.0))
+        rsi_bear_max = float(p.get('amber_rsi_bear_max', 50.0))
+        enable_long = True
+        enable_short = True
+        close_on_opp = True
+        sl_pct = float(p.get('amber_sl_pct', 1.5))
+        tp_pct = float(p.get('amber_tp_pct', 3.0))
+        use_sltp = True
+
+        # filters
+        long_ok_full = np.zeros(nfull, dtype=bool)
+        short_ok_full = np.zeros(nfull, dtype=bool)
+        long_exit_trig_full = np.zeros(nfull, dtype=bool)  # red_flip_down or sell_signal
+        short_exit_trig_full = np.zeros(nfull, dtype=bool)  # blue_flip_up or buy_signal
+        for i in range(nfull):
+            rl = raw_long(i)
+            rs = raw_short(i)
+            align_l = (not require_both) or (blue_bull[i] and red_bull[i])
+            align_s = (not require_both) or (blue_bear[i] and red_bear[i])
+            ema_l = (not use_ema1000) or (np.isfinite(ema1000[i]) and c_all[i] > ema1000[i])
+            ema_s = (not use_ema1000) or (np.isfinite(ema1000[i]) and c_all[i] < ema1000[i])
+            rsi_l = (not use_rsi_filt) or (np.isfinite(rsi14[i]) and rsi14[i] >= rsi_bull_min)
+            rsi_s = (not use_rsi_filt) or (np.isfinite(rsi14[i]) and rsi14[i] <= rsi_bear_max)
+            lok = enable_long and rl and align_l and ema_l and rsi_l
+            sok = enable_short and rs and align_s and ema_s and rsi_s
+            long_ok_full[i] = bool(lok)
+            short_ok_full[i] = bool(sok)
+            long_exit_trig_full[i] = bool(red_flip_down[i] or sell_signal[i])
+            short_exit_trig_full[i] = bool(blue_flip_up[i] or buy_signal[i])
+
+        mask = ((dates_all >= start_c) & (dates_all <= end_c))
+        idx = np.flatnonzero(mask)
+        if len(idx) == 0:
+            raise ValueError('No bars in the selected date range.')
+
+        ts = ts_all[idx]
+        o = o_all[idx]
+        h = h_all[idx]
+        l = l_all[idx]
+        c = c_all[idx]
+        dates = dates_all[idx]
+        blue_line_s = st_blue_line[idx]
+        red_line_s = st_red_line[idx]
+        ema1000_s = ema1000[idx]
+        ema20_s = ema20[idx]
+        rsi_s = rsi14[idx]
+        long_ok = long_ok_full[idx]
+        short_ok = short_ok_full[idx]
+        long_exit_trig = long_exit_trig_full[idx]
+        short_exit_trig = short_exit_trig_full[idx]
+
+        n = len(idx)
+        capital = float(p['capital'])
+        qty_lots = float(p['qty'])
+        slip = float(p['slippage'])
+        equity = np.empty(n, dtype='float64')
+        pos_arr = np.zeros(n, dtype=np.int8)
+        time_fmt = '%Y-%m-%d %H:%M' if tf != '1D' else '%Y-%m-%d'
+        if tf == '1D':
+            time_fmt = '%Y-%m-%d'
+
+        pos = 0
+        entry_price = 0.0
+        entry_idx = -1
+        entry_ts = None
+        entry_lot_size = 0
+        sl_price = 0.0
+        target_price = 0.0
+        pending_entry = 0
+        pending_exit = False
+        realized = 0.0
+        trades = []
+
+        def add_trade(exit_idx, exit_ts, exit_price, reason):
+            nonlocal realized
+            lot_size = entry_lot_size or nifty_lot_size(entry_ts)
+            pnl_pts = (exit_price - entry_price) * pos
+            pnl_amt = pnl_pts * qty_lots * lot_size
+            realized += pnl_amt
+            trades.append({
+                'side': 'long' if pos == 1 else 'short',
+                'entry_time': pd.Timestamp(entry_ts).strftime(time_fmt),
+                'entry_price': round(float(entry_price), 2),
+                'exit_time': pd.Timestamp(exit_ts).strftime(time_fmt),
+                'exit_price': round(float(exit_price), 2),
+                'pnl_points': round(float(pnl_pts), 2),
+                'pnl_amount': round(float(pnl_amt), 2),
+                'lot_size': int(lot_size),
+                'bars_held': int(exit_idx - entry_idx),
+                'exit_reason': reason,
+                'entry_idx': int(entry_idx),
+                'exit_idx': int(exit_idx),
+            })
+
+        for i in range(n):
+            if pending_exit and pos != 0:
+                exit_px = o[i] - slip if pos == 1 else o[i] + slip
+                add_trade(i, ts[i], exit_px, 'signal_exit')
+                pos = 0
+                entry_lot_size = 0
+                sl_price = 0.0
+                target_price = 0.0
+                pending_exit = False
+            if pending_entry != 0 and pos == 0:
+                pos = int(pending_entry)
+                entry_price = o[i] + slip if pos == 1 else o[i] - slip
+                entry_idx = i
+                entry_ts = ts[i]
+                entry_lot_size = nifty_lot_size(ts[i])
+                if use_sltp:
+                    if pos == 1:
+                        sl_price = entry_price * (1.0 - sl_pct / 100.0)
+                        target_price = entry_price * (1.0 + tp_pct / 100.0)
+                    else:
+                        sl_price = entry_price * (1.0 + sl_pct / 100.0)
+                        target_price = entry_price * (1.0 - tp_pct / 100.0)
+                pending_entry = 0
+
+            # immediate exits: SL / TP
+            if pos != 0 and use_sltp:
+                long = pos == 1
+                exit_px = None
+                reason = None
+                if long:
+                    if sl_price and l[i] <= sl_price:
+                        exit_px = sl_price; reason = 'stop_loss'
+                    elif target_price and h[i] >= target_price:
+                        exit_px = target_price; reason = 'target'
+                else:
+                    if sl_price and h[i] >= sl_price:
+                        exit_px = sl_price; reason = 'stop_loss'
+                    elif target_price and l[i] <= target_price:
+                        exit_px = target_price; reason = 'target'
+                if exit_px is not None:
+                    add_trade(i, ts[i], exit_px, reason)
+                    pos = 0
+                    entry_lot_size = 0
+                    sl_price = 0.0
+                    target_price = 0.0
+
+            pos_arr[i] = pos
+            unreal = pos * (c[i] - entry_price) * qty_lots * entry_lot_size if pos != 0 else 0.0
+            equity[i] = capital + realized + unreal
+
+            if i == n - 1:
+                break
+
+            # evaluate signals for next bar
+            if pos != 0:
+                if close_on_opp:
+                    if pos == 1:
+                        if (short_ok[i] or long_exit_trig[i]):
+                            pending_exit = True
+                            if short_ok[i]:
+                                pending_entry = -1
+                    else:
+                        if (long_ok[i] or short_exit_trig[i]):
+                            pending_exit = True
+                            if long_ok[i]:
+                                pending_entry = 1
+            else:
+                if long_ok[i]:
+                    pending_entry = 1
+                elif short_ok[i]:
+                    pending_entry = -1
+
+        if pos != 0:
+            exit_px = c[-1] - slip if pos == 1 else c[-1] + slip
+            add_trade(n - 1, ts[-1], exit_px, 'end_of_data')
+            pos = 0
+            entry_lot_size = 0
+            equity[-1] = capital + realized
+
+        # stats
+        final_equity = float(equity[-1])
+        total_pnl = final_equity - capital
+        total_return_pct = total_pnl / capital * 100.0 if capital else 0.0
+        days = (pd.Timestamp(ts[-1]) - pd.Timestamp(ts[0])).total_seconds() / 86400.0
+        years = days / 365.25
+        if years > 0 and final_equity > 0 and capital > 0:
+            cagr_pct = ((final_equity / capital) ** (1.0 / years) - 1.0) * 100.0
+        else:
+            cagr_pct = 0.0
+        peak = np.maximum.accumulate(equity)
+        dd = (equity - peak) / peak
+        max_dd_pct = float(dd.min() * 100.0) if n else 0.0
+        exposure_pct = float(np.mean(pos_arr != 0) * 100.0) if n else 0.0
+        buy_hold_pct = float((c[-1] / c[0] - 1.0) * 100.0) if n and c[0] else 0.0
+
+        amts = np.array([t['pnl_amount'] for t in trades], dtype='float64') if trades else np.array([], dtype='float64')
+        pts = np.array([t['pnl_points'] for t in trades], dtype='float64') if trades else np.array([], dtype='float64')
+        n_trades = len(trades)
+        wins = amts[amts > 0]
+        losses = amts[amts < 0]
+        gross_profit = float(wins.sum()) if len(wins) else 0.0
+        gross_loss = float(losses.sum()) if len(losses) else 0.0
+        win_rate = (len(wins) / n_trades * 100.0) if n_trades else 0.0
+        profit_factor = (gross_profit / abs(gross_loss)) if gross_loss < 0 else None
+        avg_trade = float(amts.mean()) if n_trades else 0.0
+        avg_win = float(wins.mean()) if len(wins) else 0.0
+        avg_loss = float(losses.mean()) if len(losses) else 0.0
+        max_consec_loss = 0
+        cur = 0
+        for a in amts:
+            if a < 0:
+                cur += 1
+                max_consec_loss = max(max_consec_loss, cur)
+            else:
+                cur = 0
+        total_points = float(pts.sum()) if n_trades else 0.0
+
+        stats = {
+            'net_pnl': round(total_pnl, 2),
+            'total_points': round(total_points, 2),
+            'return_pct': round(total_return_pct, 2),
+            'cagr_pct': round(cagr_pct, 2),
+            'max_drawdown_pct': round(max_dd_pct, 2),
+            'trades': n_trades,
+            'win_rate': round(win_rate, 2),
+            'wins': int(len(wins)),
+            'losses': int(len(losses)),
+            'profit_factor': (round(profit_factor, 3) if profit_factor is not None else None),
+            'avg_trade': round(avg_trade, 2),
+            'avg_win': round(avg_win, 2),
+            'avg_loss': round(avg_loss, 2),
+            'max_consec_losses': int(max_consec_loss),
+            'exposure_pct': round(exposure_pct, 2),
+            'buy_hold_pct': round(buy_hold_pct, 2),
+            'final_equity': round(final_equity, 2),
+            'capital': capital,
+            'bars_tested': int(n),
+            'years': round(years, 2),
+        }
+
+        # chart
+        chart_start = max(0, n - 12000)
+        cidx = np.arange(chart_start, n)
+        wall = ts.astype('datetime64[s]').astype('int64')
+        def pt(i):
+            return int(wall[i])
+        bars = [[pt(int(i)), round(float(o[i]), 2), round(float(h[i]), 2), round(float(l[i]), 2), round(float(c[i]), 2)] for i in cidx]
+        ema1_pts = [[pt(int(i)), round(float(ema1000_s[i]), 2)] for i in cidx if np.isfinite(ema1000_s[i])]
+        ema2_pts = [[pt(int(i)), round(float(ema20_s[i]), 2)] for i in cidx if np.isfinite(ema20_s[i])]
+        blue_up = [[pt(int(i)), (round(float(blue_line_s[i]), 2) if (np.isfinite(blue_line_s[i]) and c[i] > blue_line_s[i]) else None)] for i in cidx]
+        blue_down = [[pt(int(i)), (round(float(blue_line_s[i]), 2) if (np.isfinite(blue_line_s[i]) and c[i] < blue_line_s[i]) else None)] for i in cidx]
+        red_up = [[pt(int(i)), (round(float(red_line_s[i]), 2) if (np.isfinite(red_line_s[i]) and c[i] > red_line_s[i]) else None)] for i in cidx]
+        red_down = [[pt(int(i)), (round(float(red_line_s[i]), 2) if (np.isfinite(red_line_s[i]) and c[i] < red_line_s[i]) else None)] for i in cidx]
+        rsi_pts = [[pt(int(i)), round(float(rsi_s[i]), 2)] for i in cidx if np.isfinite(rsi_s[i])]
+        chart = {
+            'bars': bars,
+            'ema1': ema1_pts, 'ema2': ema2_pts, 'ema3': [],
+            'st_fast_up': blue_up, 'st_fast_down': blue_down,
+            'st_slow_up': red_up, 'st_slow_down': red_down,
+            'rsi_day': rsi_pts, 'rsi_15': [],
+            'chart_start_time': int(wall[chart_start]),
+            'chart_bars': int(len(cidx)),
+            'total_bars': int(n),
+            'truncated': bool(chart_start > 0),
+        }
+        markers = []
+        for t in trades:
+            ei = t['entry_idx']; xi = t['exit_idx']
+            if ei >= chart_start:
+                markers.append({'time': pt(ei), 'position': 'belowBar' if t['side'] == 'long' else 'aboveBar',
+                                'color': '#26a69a' if t['side'] == 'long' else '#ef5350',
+                                'shape': 'arrowUp' if t['side'] == 'long' else 'arrowDown',
+                                'text': 'L' if t['side'] == 'long' else 'S'})
+            if xi >= chart_start:
+                markers.append({'time': pt(xi), 'position': 'aboveBar' if t['side'] == 'long' else 'belowBar',
+                                'color': '#8b949e', 'shape': 'circle', 'text': 'X'})
+        markers.sort(key=lambda m: (m['time'], 0 if m['text'] in ('L', 'S') else 1))
+        chart['markers'] = markers
+
+        if n > 2500:
+            eq_idx = np.unique(np.linspace(0, n - 1, 2500).round().astype(int))
+        else:
+            eq_idx = np.arange(n)
+        equity_curve = [[pt(int(i)), round(float(equity[i]), 2)] for i in eq_idx]
+
+        public_trades = []
+        for t in trades:
+            public_trades.append({
+                'side': t['side'], 'entry_time': t['entry_time'], 'entry_price': t['entry_price'],
+                'exit_time': t['exit_time'], 'exit_price': t['exit_price'],
+                'pnl_points': t['pnl_points'], 'pnl_amount': t['pnl_amount'],
+                'lot_size': t['lot_size'], 'bars_held': t['bars_held'], 'exit_reason': t['exit_reason'],
+            })
+
+        meta = {
+            'timeframe': tf, 'from': p['start'], 'to': p['end'],
+            'bars_tested': int(n), 'chart_bars': int(len(cidx)), 'chart_truncated': bool(chart_start > 0),
+            'first_bar': pd.Timestamp(ts[0]).strftime(time_fmt),
+            'last_bar': pd.Timestamp(ts[-1]).strftime(time_fmt),
+            'params': {k: p[k] for k in DEFAULTS},
+        }
+        return {'meta': meta, 'stats': stats, 'chart': chart, 'equity': equity_curve, 'trades': public_trades}
+
+    def _finalize_ha(self, p, ts, o, h, l, c, n, tf, trades, equity, pos_arr, ha_c, wma, rsi):
+        # stats
+        final_equity = float(equity[-1])
+        total_pnl = final_equity - float(p['capital'])
+        total_return_pct = total_pnl / float(p['capital']) * 100.0 if p['capital'] else 0.0
+        days = (pd.Timestamp(ts[-1]) - pd.Timestamp(ts[0])).total_seconds() / 86400.0
+        years = days / 365.25
+        if years > 0 and final_equity > 0 and p['capital'] > 0:
+            cagr_pct = ((final_equity / float(p['capital'])) ** (1.0 / years) - 1.0) * 100.0
+        else:
+            cagr_pct = 0.0
+        peak = np.maximum.accumulate(equity)
+        dd = (equity - peak) / peak
+        max_dd_pct = float(dd.min() * 100.0) if n else 0.0
+        exposure_pct = float(np.mean(pos_arr != 0) * 100.0) if n else 0.0
+        buy_hold_pct = float((c[-1] / c[0] - 1.0) * 100.0) if n and c[0] else 0.0
+
+        amts = np.array([t['pnl_amount'] for t in trades], dtype='float64') if trades else np.array([], dtype='float64')
+        pts = np.array([t['pnl_points'] for t in trades], dtype='float64') if trades else np.array([], dtype='float64')
+        n_trades = len(trades)
+        wins = amts[amts > 0]
+        losses = amts[amts < 0]
+        gross_profit = float(wins.sum()) if len(wins) else 0.0
+        gross_loss = float(losses.sum()) if len(losses) else 0.0
+        win_rate = (len(wins) / n_trades * 100.0) if n_trades else 0.0
+        profit_factor = (gross_profit / abs(gross_loss)) if gross_loss < 0 else None
+        avg_trade = float(amts.mean()) if n_trades else 0.0
+        avg_win = float(wins.mean()) if len(wins) else 0.0
+        avg_loss = float(losses.mean()) if len(losses) else 0.0
+        max_consec_loss = 0
+        cur = 0
+        for a in amts:
+            if a < 0:
+                cur += 1
+                max_consec_loss = max(max_consec_loss, cur)
+            else:
+                cur = 0
+        total_points = float(pts.sum()) if n_trades else 0.0
+
+        stats = {
+            'net_pnl': round(total_pnl, 2),
+            'total_points': round(total_points, 2),
+            'return_pct': round(total_return_pct, 2),
+            'cagr_pct': round(cagr_pct, 2),
+            'max_drawdown_pct': round(max_dd_pct, 2),
+            'trades': n_trades,
+            'win_rate': round(win_rate, 2),
+            'wins': int(len(wins)),
+            'losses': int(len(losses)),
+            'profit_factor': (round(profit_factor, 3) if profit_factor is not None else None),
+            'avg_trade': round(avg_trade, 2),
+            'avg_win': round(avg_win, 2),
+            'avg_loss': round(avg_loss, 2),
+            'max_consec_losses': int(max_consec_loss),
+            'exposure_pct': round(exposure_pct, 2),
+            'buy_hold_pct': round(buy_hold_pct, 2),
+            'final_equity': round(final_equity, 2),
+            'capital': float(p['capital']),
+            'bars_tested': int(n),
+            'years': round(years, 2),
+        }
+
+        time_fmt = '%Y-%m-%d %H:%M'
+        wall = ts.astype('datetime64[s]').astype('int64')
+        chart_start = max(0, n - 12000)
+        cidx = np.arange(chart_start, n)
+
+        def pt(i):
+            return int(wall[i])
+
+        chart = {
+            'bars': [[pt(int(i)), round(float(o[i]), 2), round(float(h[i]), 2), round(float(l[i]), 2), round(float(c[i]), 2)] for i in cidx],
+            'ema1': [], 'ema2': [], 'ema3': [],
+            'st_fast_up': [], 'st_fast_down': [], 'st_slow_up': [], 'st_slow_down': [],
+            'rsi_day': [[pt(int(i)), round(float(rsi[i]), 2)] for i in cidx if np.isfinite(rsi[i])],
+            'rsi_15': [],
+            'chart_start_time': int(wall[chart_start]),
+            'chart_bars': int(len(cidx)),
+            'total_bars': int(n),
+            'truncated': bool(chart_start > 0),
+        }
+        # WMA as ema1 for chart
+        chart['ema1'] = [[pt(int(i)), round(float(wma[i]), 2)] for i in cidx if np.isfinite(wma[i])]
+
+        markers = []
+        for t in trades:
+            ei = t['entry_idx']; xi = t['exit_idx']
+            if ei >= chart_start:
+                markers.append({'time': pt(ei), 'position': 'belowBar' if t['side'] == 'long' else 'aboveBar',
+                                'color': '#26a69a' if t['side'] == 'long' else '#ef5350',
+                                'shape': 'arrowUp' if t['side'] == 'long' else 'arrowDown',
+                                'text': 'L' if t['side'] == 'long' else 'S'})
+            if xi >= chart_start:
+                markers.append({'time': pt(xi), 'position': 'aboveBar' if t['side'] == 'long' else 'belowBar',
+                                'color': '#8b949e', 'shape': 'circle', 'text': 'X'})
+        markers.sort(key=lambda m: (m['time'], 0 if m['text'] in ('L', 'S') else 1))
+        chart['markers'] = markers
+
+        # equity downsample
+        if n > 2500:
+            eq_idx = np.unique(np.linspace(0, n - 1, 2500).round().astype(int))
+        else:
+            eq_idx = np.arange(n)
+        equity_curve = [[pt(int(i)), round(float(equity[i]), 2)] for i in eq_idx]
+
+        public_trades = []
+        for t in trades:
+            public_trades.append({
+                'side': t['side'], 'entry_time': t['entry_time'], 'entry_price': t['entry_price'],
+                'exit_time': t['exit_time'], 'exit_price': t['exit_price'],
+                'pnl_points': t['pnl_points'], 'pnl_amount': t['pnl_amount'],
+                'lot_size': t['lot_size'], 'bars_held': t['bars_held'], 'exit_reason': t['exit_reason'],
+            })
+
+        meta = {
+            'timeframe': tf, 'from': p['start'], 'to': p['end'],
+            'bars_tested': int(n), 'chart_bars': int(len(cidx)), 'chart_truncated': bool(chart_start > 0),
+            'first_bar': pd.Timestamp(ts[0]).strftime(time_fmt),
+            'last_bar': pd.Timestamp(ts[-1]).strftime(time_fmt),
+            'params': {k: p[k] for k in DEFAULTS},
+        }
+        return {'meta': meta, 'stats': stats, 'chart': chart, 'equity': equity_curve, 'trades': public_trades}
+
 
 def validate_params(raw: dict, engine: BacktestEngine) -> dict:
     p = dict(DEFAULTS)
@@ -730,6 +1542,8 @@ def validate_params(raw: dict, engine: BacktestEngine) -> dict:
         raise ValueError('Start date must be on or before end date')
     p['start'] = s.strftime('%Y-%m-%d')
     p['end'] = e.strftime('%Y-%m-%d')
+    if p['strategy'] not in ('supertrend', 'triple_ema', 'heikin_ashi_adx_rsi', 'amberfs'):
+        raise ValueError('Strategy must be supertrend, triple_ema, heikin_ashi_adx_rsi or amberfs')
     if p['direction'] not in ('both', 'long', 'short'):
         raise ValueError('Direction must be both, long or short')
     if p['exit_mode'] not in ('fast', 'slow', 'supertrend_trail', 'atr_trail'):
