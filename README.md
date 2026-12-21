@@ -8,9 +8,9 @@ hosted free on GitHub Pages.
 
 Open https://abdulkalam07863.github.io/nifty-backtester/.
 
-No login, server, or local files are needed. The first run downloads one data file
-for the chosen timeframe (about 9 MB for 5m; about 3 MB for 15m) and the browser
-caches it.
+The site now requires a login. The first user can create the one admin account;
+the admin can then create user accounts and passwords. Data is stored in a
+protected backend, so only logged-in users can run backtests.
 
 The page opens on the **Refined · 5m balanced** preset. Use the preset menu to
 switch between the original baseline and the refined presets.

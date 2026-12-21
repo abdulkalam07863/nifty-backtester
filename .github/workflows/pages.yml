@@ -29,8 +29,30 @@ jobs:
           python-version: '3.12'
           cache: pip
 
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
       - name: Install Python packages
         run: pip install -r requirements.txt
+
+      - name: Install Node packages
+        run: npm ci
+
+      - name: Deploy Convex backend
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: npx convex deploy --yes --typecheck disable
+
+      - name: Set Convex sync secret
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: |
+          if [ -n "$CONVEX_DEPLOY_KEY" ]; then
+            npx convex env set DATA_SYNC_SECRET "$CONVEX_DEPLOY_KEY" || true
+          fi
 
       - name: Fetch upstream NIFTY data
         run: |
@@ -41,7 +63,18 @@ jobs:
         run: python scripts/build_nifty_1min.py
 
       - name: Build static browser data files
+        env:
+          STATIC_DATA_DIR: build/data
         run: python scripts/build_static.py
+
+      - name: Sync data to Convex
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          STATIC_DATA_DIR: build/data
+        run: node scripts/sync_convex_data.mjs
+
+      - name: Remove generated data from Pages artifact
+        run: rm -rf docs/data
 
       - name: Copy chart library
         run: |

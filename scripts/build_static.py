@@ -24,7 +24,7 @@ sys.path.insert(0, ROOT)
 import backtester as bt  # noqa: E402
 from presets import DEFAULT_PRESET, PRESETS  # noqa: E402
 
-OUT_DIR = os.path.join(ROOT, 'docs', 'data')
+OUT_DIR = os.path.join(ROOT, os.environ.get('STATIC_DATA_DIR', 'docs/data'))
 
 
 def wall_epoch(series) -> np.ndarray:
