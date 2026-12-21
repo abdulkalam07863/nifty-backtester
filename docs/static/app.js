@@ -23,6 +23,8 @@
     'capital', 'qty', 'slippage',
   ]);
   const BOOLS = new Set(['use_st1', 'use_st2', 'use_ema', 'use_rsi_day', 'use_rsi_15']);
+  const PRESET_FIELDS = FIELD_IDS.filter((k) =>
+    !['start', 'end', 'capital', 'qty', 'slippage'].includes(k));
 
   function fmtMoney(v, withSign = true) {
     if (v === null || v === undefined || Number.isNaN(Number(v))) return '—';
@@ -96,6 +98,25 @@
         el.value = d[key];
       }
     }
+    const presetId = config.presets && config.presets[config.default_preset]
+      ? config.default_preset : 'baseline';
+    if ($('preset')) $('preset').value = presetId;
+    applyPreset(presetId);
+  }
+
+  function applyPreset(presetId) {
+    if (!config) return;
+    const presets = config.presets || {};
+    const preset = presets[presetId] || null;
+    const values = Object.assign({}, config.defaults, preset && preset.params ? preset.params : {});
+    for (const key of PRESET_FIELDS) {
+      const el = $(key);
+      if (!el) continue;
+      if (BOOLS.has(key)) el.checked = !!values[key];
+      else el.value = values[key];
+    }
+    const hint = $('presetHint');
+    if (hint) hint.textContent = preset && preset.description ? preset.description : '';
     updateDisabledInputs();
   }
 
@@ -170,7 +191,8 @@
       },
       rightPriceScale: { borderColor: '#223443', scaleMargins: { top: 0.08, bottom: 0.08 } },
       timeScale: {
-        borderColor: '#223443', timeVisible: intraday,
+        borderColor: '#223443',
+        timeVisible: intraday,
         secondsVisible: false,
         rightOffset: 4,
         barSpacing: 6,
@@ -462,12 +484,17 @@
     const meta = data.meta;
     const tfLabel = meta.timeframe === '1D' ? 'Daily' : meta.timeframe;
     $('pageTitle').textContent = 'NIFTY 50 · ' + tfLabel + ' backtest';
+    const rsiParts = [];
+    if (params.use_rsi_day) rsiParts.push('1D >' + params.rsi_day_long + '/<' + params.rsi_day_short);
+    if (params.use_rsi_15) rsiParts.push('15m >' + params.rsi_15_long + '/<' + params.rsi_15_short);
+    const rsiText = rsiParts.length
+      ? ' · RSI ' + params.rsi_period + ' (' + rsiParts.join(', ') + ')'
+      : ' · RSI filters off';
     $('metaLine').textContent =
       'Tested ' + meta.bars_tested.toLocaleString('en-IN') + ' bars from ' + meta.first_bar +
       ' to ' + meta.last_bar + ' · Supertrend ' + params.st1_mult + '/' + params.st1_period +
       ' + ' + params.st2_mult + '/' + params.st2_period +
-      ' · EMA ' + params.ema1 + '/' + params.ema2 + '/' + params.ema3 +
-      ' · RSI ' + params.rsi_period + ' (1D & 15m)';
+      ' · EMA ' + params.ema1 + '/' + params.ema2 + '/' + params.ema3 + rsiText;
     $('chartNote').textContent = meta.chart_truncated
       ? 'Chart shows the latest ' + meta.chart_bars.toLocaleString('en-IN') + ' bars of ' + meta.bars_tested.toLocaleString('en-IN') + ' tested bars. Stats use the full range.'
       : 'Candles are ' + (meta.timeframe === '1D' ? 'daily' : tfLabel) + ' bars. Supertrend lines change colour with trend; L/S mark entries, X marks exits.';
@@ -493,6 +520,18 @@
         $(id).min = config.data_start;
         $(id).max = config.data_end;
       }
+      const presets = config.presets && Object.keys(config.presets).length
+        ? config.presets
+        : { baseline: { label: 'Baseline · 15m + RSI', description: '', params: {} } };
+      config.presets = presets;
+      const presetSel = $('preset');
+      presetSel.innerHTML = '';
+      Object.entries(presets).forEach(([id, preset]) => {
+        const opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = preset.label || id;
+        presetSel.appendChild(opt);
+      });
       $('dataChip').textContent = 'Data: ' + config.data_start + ' → ' + config.data_end;
       applyDefaults();
     } catch (err) {
@@ -502,6 +541,10 @@
     }
 
     $('controls').addEventListener('submit', runBacktest);
+    $('preset').addEventListener('change', () => {
+      applyPreset($('preset').value);
+      runBacktest();
+    });
     $('resetBtn').addEventListener('click', () => { applyDefaults(); hideError(); runBacktest(); });
     $('downloadTrades').addEventListener('click', downloadCsv);
     ['use_st1', 'use_st2', 'use_ema', 'use_rsi_day', 'use_rsi_15'].forEach((id) => {

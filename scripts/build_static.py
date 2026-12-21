@@ -22,6 +22,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import backtester as bt  # noqa: E402
+from presets import DEFAULT_PRESET, PRESETS  # noqa: E402
 
 OUT_DIR = os.path.join(ROOT, 'docs', 'data')
 
@@ -42,6 +43,8 @@ def main():
         'data_end': eng.data_end,
         'timeframes': bt.TIMEFRAMES,
         'defaults': bt.DEFAULTS,
+        'default_preset': DEFAULT_PRESET,
+        'presets': PRESETS,
         'chart_max_bars': bt.MAX_CHART_BARS,
         'files': {},
         'counts': {},
