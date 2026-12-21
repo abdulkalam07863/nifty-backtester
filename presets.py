@@ -72,6 +72,17 @@ PRESETS = {
             'slippage': 2.0,
         },
     },
+    'amberfs': {
+        'label': 'AmberFS · Blue/Red ST · 15m',
+        'description': 'AmberFS Blue/Red Supertrend strategy: Blue ST 4.1/10, Red ST 4.6/10, EMA 1000 filter off by default, RSI 14 momentum filter off; entry mode Blue/Red Trend; 1.5% stop / 3.0% target; close on opposite signal.',
+        'params': {
+            'strategy': 'amberfs',
+            'timeframe': '15m',
+            'direction': 'both',
+            'exit_mode': 'fast',
+            'slippage': 2.0,
+        },
+    },
     'heikin_ashi_adx_rsi': {
         'label': 'Heikin Ashi + ADX + RSI · 15m',
         'description': 'Heikin Ashi strong candles with ADX(11) 26-45 rising, RSI(9) >52/<48, +DI/-DI gap, 30-WMA trend filter; 3-bar confirmation; 0.5% stop / 1.5% target; forced exit at session close. Slippage 2 points/side.',
@@ -86,17 +97,6 @@ PRESETS = {
             'use_ema': False,
             'use_rsi_day': False,
             'use_rsi_15': False,
-            'slippage': 2.0,
-        },
-    },
-    'amberfs': {
-        'label': 'AmberFS · Blue/Red ST · 15m',
-        'description': 'AmberFS Blue/Red Supertrend strategy: Blue ST 4.1/10, Red ST 4.6/10, EMA 1000 filter off by default, RSI 14 momentum filter off; entry mode Blue/Red Trend; 1.5% stop / 3.0% target; close on opposite signal.',
-        'params': {
-            'strategy': 'amberfs',
-            'timeframe': '15m',
-            'direction': 'both',
-            'exit_mode': 'fast',
             'slippage': 2.0,
         },
     },
