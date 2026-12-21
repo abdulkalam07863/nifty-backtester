@@ -89,4 +89,15 @@ PRESETS = {
             'slippage': 2.0,
         },
     },
+    'amberfs': {
+        'label': 'AmberFS · Blue/Red ST · 15m',
+        'description': 'AmberFS Blue/Red Supertrend strategy: Blue ST 4.1/10, Red ST 4.6/10, EMA 1000 filter off by default, RSI 14 momentum filter off; entry mode Blue/Red Trend; 1.5% stop / 3.0% target; close on opposite signal.',
+        'params': {
+            'strategy': 'amberfs',
+            'timeframe': '15m',
+            'direction': 'both',
+            'exit_mode': 'fast',
+            'slippage': 2.0,
+        },
+    },
 }
