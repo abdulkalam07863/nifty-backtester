@@ -40,6 +40,14 @@
             <input type="date" id="end" required>
           </label>
         </div>
+        <label>Strategy
+          <select id="strategy">
+            <option value="supertrend">Supertrend (default)</option>
+            <option value="triple_ema">Triple-EMA trend following</option>
+            <option value="heikin_ashi_adx_rsi">Heikin Ashi + ADX + RSI</option>
+            <option value="amberfs">AmberFS (Blue/Red ST)</option>
+          </select>
+        </label>
         <label>Exit rule
           <select id="exit_mode">
             <option value="fast">Fast Supertrend flip</option>
@@ -211,10 +219,10 @@
       <section class="card">
         <div class="card-head">
           <h2>RSI</h2>
-        <div class="legend">
-          <span><i class="dot" style="background:#f59e0b"></i>Daily RSI</span>
-          <span><i class="dot" style="background:#38bdf8"></i>15m RSI</span>
-        </div>
+          <div class="legend">
+            <span><i class="dot" style="background:#f59e0b"></i>Daily RSI</span>
+            <span><i class="dot" style="background:#38bdf8"></i>15m RSI</span>
+          </div>
         </div>
         <div id="rsiChart" class="chart small-chart"></div>
       </section>
