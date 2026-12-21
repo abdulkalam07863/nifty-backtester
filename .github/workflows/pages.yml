@@ -37,6 +37,11 @@ jobs:
           git clone --depth 1 https://github.com/aeron7/nifty-banknifty-intraday-data.git data/aeron7
           git clone --depth 1 https://github.com/technovusin/nifty50-historical-data.git data/technovusin
 
+      - name: Prepare build output
+        run: |
+          mkdir -p output
+          cp scripts/bhavcopy_presence.csv output/
+
       - name: Build merged 1-minute dataset
         run: python scripts/build_nifty_1min.py
 
