@@ -17,6 +17,11 @@
     'capital', 'qty', 'slippage',
     'use_sl', 'sl_points', 'use_target', 'target_points',
     'atr_trail_period', 'atr_trail_mult',
+    'mtf_rsi_tf1', 'mtf_rsi_period1', 'mtf_rsi_long1', 'mtf_rsi_short1', 'mtf_rsi_use1',
+    'mtf_rsi_tf2', 'mtf_rsi_period2', 'mtf_rsi_long2', 'mtf_rsi_short2', 'mtf_rsi_use2',
+    'mtf_rsi_tf3', 'mtf_rsi_period3', 'mtf_rsi_long3', 'mtf_rsi_short3', 'mtf_rsi_use3',
+    'mtf_rsi_tf4', 'mtf_rsi_period4', 'mtf_rsi_long4', 'mtf_rsi_short4', 'mtf_rsi_use4',
+    'mtf_rsi_tf5', 'mtf_rsi_period5', 'mtf_rsi_long5', 'mtf_rsi_short5', 'mtf_rsi_use5',
   ];
   const NUMERIC = new Set([
     'st1_mult', 'st1_period', 'st2_mult', 'st2_period',
@@ -24,8 +29,14 @@
     'rsi_day_long', 'rsi_day_short', 'rsi_15_long', 'rsi_15_short',
     'capital', 'qty', 'slippage',
     'sl_points', 'target_points', 'atr_trail_period', 'atr_trail_mult',
+    'mtf_rsi_period1', 'mtf_rsi_long1', 'mtf_rsi_short1',
+    'mtf_rsi_period2', 'mtf_rsi_long2', 'mtf_rsi_short2',
+    'mtf_rsi_period3', 'mtf_rsi_long3', 'mtf_rsi_short3',
+    'mtf_rsi_period4', 'mtf_rsi_long4', 'mtf_rsi_short4',
+    'mtf_rsi_period5', 'mtf_rsi_long5', 'mtf_rsi_short5',
   ]);
-  const BOOLS = new Set(['use_st1', 'use_st2', 'use_ema', 'use_rsi_day', 'use_rsi_15', 'use_sl', 'use_target']);
+  const BOOLS = new Set(['use_st1', 'use_st2', 'use_ema', 'use_rsi_day', 'use_rsi_15', 'use_sl', 'use_target',
+    'mtf_rsi_use1', 'mtf_rsi_use2', 'mtf_rsi_use3', 'mtf_rsi_use4', 'mtf_rsi_use5']);
   const PRESET_FIELDS = FIELD_IDS.filter((k) =>
     !['start', 'end', 'capital', 'qty', 'slippage'].includes(k));
 
@@ -137,6 +148,10 @@
     // RSI threshold inputs depend on their checkboxes.
     ['rsi_day_long', 'rsi_day_short'].forEach((f) => { if ($(f)) $(f).disabled = !($('use_rsi_day') && $('use_rsi_day').checked); });
     ['rsi_15_long', 'rsi_15_short'].forEach((f) => { if ($(f)) $(f).disabled = !($('use_rsi_15') && $('use_rsi_15').checked); });
+    for (let i = 1; i <= 5; i++) {
+      const on = !!($('mtf_rsi_use' + i) && $('mtf_rsi_use' + i).checked);
+      ['mtf_rsi_tf' + i, 'mtf_rsi_period' + i, 'mtf_rsi_long' + i, 'mtf_rsi_short' + i].forEach((f) => { if ($(f)) $(f).disabled = !on; });
+    }
     const useSlEl = $('use_sl');
     if ($('sl_points')) $('sl_points').disabled = !(useSlEl && useSlEl.checked);
     const useTgtEl = $('use_target');
@@ -567,6 +582,10 @@
     ['use_st1', 'use_st2', 'use_ema', 'use_rsi_day', 'use_rsi_15', 'use_sl', 'use_target'].forEach((id) => {
       $(id).addEventListener('change', updateDisabledInputs);
     });
+    for (let i = 1; i <= 5; i++) {
+      const el = $('mtf_rsi_use' + i);
+      if (el) el.addEventListener('change', updateDisabledInputs);
+    }
     $('exit_mode').addEventListener('change', updateDisabledInputs);
     if ($('strategy')) $('strategy').addEventListener('change', updateDisabledInputs);
 
