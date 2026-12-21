@@ -156,13 +156,13 @@
       ['ema1', 'EMA 1'], ['ema2', 'EMA 2'], ['ema3', 'EMA 3'], ['rsi_period', 'RSI period'],
       ['rsi_day_long', 'Daily RSI long threshold'], ['rsi_day_short', 'Daily RSI short threshold'],
       ['rsi_15_long', '15m RSI long threshold'], ['rsi_15_short', '15m RSI short threshold'],
-      ['capital', 'Capital'], ['qty', 'Quantity'], ['slippage', 'Slippage'],
+      ['capital', 'Capital'], ['qty', 'Lots'], ['slippage', 'Slippage'],
     ];
     for (const [k, label] of nums) {
       if (!Number.isFinite(p[k])) return label + ' must be a number.';
     }
     if (p.capital <= 0) return 'Capital must be positive.';
-    if (p.qty <= 0) return 'Quantity must be positive.';
+    if (p.qty <= 0) return 'Lots must be positive.';
     if (p.slippage < 0) return 'Slippage cannot be negative.';
     return null;
   }
@@ -436,12 +436,12 @@
   function downloadCsv() {
     if (!lastResult || !lastResult.trades || !lastResult.trades.length) return;
     const trades = lastResult.trades;
-    const headers = ['#', 'side', 'entry_time', 'entry_price', 'exit_time', 'exit_price', 'pnl_points', 'pnl_amount', 'bars_held', 'exit_reason'];
+    const headers = ['#', 'side', 'entry_time', 'entry_price', 'exit_time', 'exit_price', 'pnl_points', 'pnl_amount', 'lot_size', 'bars_held', 'exit_reason'];
     const rows = [headers.join(',')];
     trades.forEach((t, i) => {
       rows.push([
         i + 1, t.side, '"' + t.entry_time + '"', t.entry_price,
-        '"' + t.exit_time + '"', t.exit_price, t.pnl_points, t.pnl_amount, t.bars_held, t.exit_reason,
+        '"' + t.exit_time + '"', t.exit_price, t.pnl_points, t.pnl_amount, t.lot_size, t.bars_held, t.exit_reason,
       ].join(','));
     });
     const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
