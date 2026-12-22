@@ -46,6 +46,8 @@
             <option value="slow">Slow Supertrend flip</option>
             <option value="supertrend_trail">Supertrend trailing</option>
             <option value="atr_trail">ATR trailing</option>
+            <option value="candle_high_buffer">Candle high + buffer</option>
+            <option value="candle_low_buffer">Candle low - buffer</option>
           </select>
         </label>
         <p class="hint">Signals use the bar close. Orders fill at the next bar open. Positions can carry across sessions.</p>
@@ -123,6 +125,15 @@
         <p class="hint">Higher-timeframe RSI values are mapped only after their candle closes.</p>
       </section>
 
+      <section class="control-group" id="mtfRsiSection" style="display:none">
+        <h3>Multi-Timeframe RSI filters</h3>
+        <p class="hint">Entry when all enabled timeframe RSI filters agree. Timeframes and thresholds are editable.</p>
+      </section>
+
+      <section class="control-group" id="mtfBreakoutSection" style="display:none">
+        <h3>MTF RSI Breakout filters</h3>
+      </section>
+
       <section class="control-group">
         <h3>Account</h3>
         <div class="row two">
@@ -193,13 +204,6 @@
           <h2>Price, Supertrends &amp; EMAs</h2>
           <p id="chartNote" class="muted small"></p>
         </div>
-        <div class="legend">
-          <span><i class="dot" style="background:#26a69a"></i>Supertrend 1 (fast)</span>
-          <span><i class="dot" style="background:#ffa726"></i>Supertrend 2 (slow)</span>
-          <span><i class="dot" style="background:#42a5f5"></i>EMA 1</span>
-          <span><i class="dot" style="background:#ab47bc"></i>EMA 2</span>
-          <span><i class="dot" style="background:#ffca28"></i>EMA 3</span>
-        </div>
       </div>
       <div id="priceChart" class="chart price-chart"></div>
     </section>
@@ -208,17 +212,12 @@
       <section class="card">
         <div class="card-head">
           <h2>Equity curve</h2>
-          <p class="muted small">Mark-to-market at bar close</p>
         </div>
         <div id="equityChart" class="chart small-chart"></div>
       </section>
       <section class="card">
         <div class="card-head">
           <h2>RSI</h2>
-        <div class="legend">
-          <span><i class="dot" style="background:#f59e0b"></i>Daily RSI</span>
-          <span><i class="dot" style="background:#38bdf8"></i>15m RSI</span>
-        </div>
         </div>
         <div id="rsiChart" class="chart small-chart"></div>
       </section>
@@ -228,7 +227,6 @@
       <div class="card-head">
         <div>
           <h2>Trades</h2>
-          <p id="tradeCount" class="muted small"></p>
         </div>
         <button type="button" id="downloadTrades" class="btn ghost small-btn" disabled>Download CSV</button>
       </div>
@@ -238,16 +236,6 @@
           <tr>
             <th>#</th>
             <th>Side</th>
-            <th>Signal time</th>
-            <th>Entry time</th>
-            <th class="num">Entry</th>
-            <th>Exit time</th>
-            <th class="num">Exit</th>
-            <th class="num">Points</th>
-            <th class="num">P&amp;L (₹)</th>
-            <th class="num">Max in favour</th>
-            <th class="num">Max against</th>
-            <th class="num">Bars</th>
             <th>Exit reason</th>
           </tr>
           </thead>
