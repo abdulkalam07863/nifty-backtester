@@ -606,7 +606,7 @@ class BacktestEngine:
                 entry_ts = ts[i]
                 entry_lot_size = nifty_lot_size(ts[i])
                 if p['exit_mode'] == 'candle_buffer':
-                    sl_price = (float(pending_signal_low) + float(p['sl_points'])) if pos == 1 else (float(pending_signal_high) + float(p['sl_points']))
+                    sl_price = (float(pending_signal_low) - float(p['sl_points'])) if pos == 1 else (float(pending_signal_high) + float(p['sl_points']))
                 elif p['use_sl']:
                     sl_price = (entry_price - float(p['sl_points'])) if pos == 1 else (entry_price + float(p['sl_points']))
                 else:

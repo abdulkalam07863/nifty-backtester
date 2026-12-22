@@ -1302,7 +1302,7 @@
         entryIdx = i;
         entryEpoch = epoch[i];
         entryLotSize = niftyLotSize(epoch[i]);
-        if (p.exit_mode === 'candle_buffer') slPrice = pos === 1 ? pendingSignalLow + p.sl_points : pendingSignalHigh + p.sl_points;
+        if (p.exit_mode === 'candle_buffer') slPrice = pos === 1 ? pendingSignalLow - p.sl_points : pendingSignalHigh + p.sl_points;
         else if (p.use_sl) slPrice = pos === 1 ? entryPrice - p.sl_points : entryPrice + p.sl_points;
         else slPrice = 0;
         maxFav = 0; maxAdv = 0;
