@@ -71,6 +71,9 @@ DEFAULTS = {
     'use_st1': True,
     'use_st2': True,
     'use_ema': True,
+    'use_ema1': True,
+    'use_ema2': True,
+    'use_ema3': True,
     'use_rsi_day': True,
     'use_rsi_15': True,
     'mtf_rsi_tf1': '1D',
@@ -489,9 +492,30 @@ class BacktestEngine:
         if p['use_st2']:
             long_ok &= (t_slow == 1)
             short_ok &= (t_slow == -1)
-        if p['use_ema']:
-            long_ok &= ema_bull
-            short_ok &= ema_bear
+        use_ema_any = bool(p.get('use_ema1') or p.get('use_ema2') or p.get('use_ema3'))
+        if use_ema_any:
+            eb = np.ones(len(idx), dtype=bool)
+            es = np.ones(len(idx), dtype=bool)
+            if p.get('use_ema1'):
+                eb = eb & np.isfinite(e1) & (c > e1)
+                es = es & np.isfinite(e1) & (c < e1)
+            if p.get('use_ema2'):
+                eb = eb & np.isfinite(e2) & (c > e2)
+                es = es & np.isfinite(e2) & (c < e2)
+            if p.get('use_ema3'):
+                eb = eb & np.isfinite(e3) & (c > e3)
+                es = es & np.isfinite(e3) & (c < e3)
+            if p.get('use_ema1') and p.get('use_ema2'):
+                eb = eb & (e1 > e2)
+                es = es & (e1 < e2)
+            if p.get('use_ema2') and p.get('use_ema3'):
+                eb = eb & (e2 > e3)
+                es = es & (e2 < e3)
+            if p.get('use_ema1') and p.get('use_ema3') and not p.get('use_ema2'):
+                eb = eb & (e1 > e3)
+                es = es & (e1 < e3)
+            long_ok &= eb
+            short_ok &= es
         if p['use_rsi_day']:
             long_ok &= np.isfinite(rd) & (rd > p['rsi_day_long'])
             short_ok &= np.isfinite(rd) & (rd < p['rsi_day_short'])
@@ -2393,7 +2417,7 @@ def validate_params(raw: dict, engine: BacktestEngine) -> dict:
     p['rsi_period'] = as_int(p['rsi_period'], 'RSI period', 2, 100)
     for k in ('rsi_day_long', 'rsi_day_short', 'rsi_15_long', 'rsi_15_short'):
         p[k] = as_float(p[k], k.replace('_', ' '), 0, 100)
-    for k in ('use_st1', 'use_st2', 'use_ema', 'use_rsi_day', 'use_rsi_15'):
+    for k in ('use_st1', 'use_st2', 'use_ema', 'use_ema1', 'use_ema2', 'use_ema3', 'use_rsi_day', 'use_rsi_15'):
         p[k] = as_bool(p[k])
     p['capital'] = as_float(p['capital'], 'Capital', 1, 1e12)
     p['qty'] = as_float(p['qty'], 'Lots', 0.0001, 1e9)

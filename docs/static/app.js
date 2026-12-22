@@ -13,7 +13,7 @@
     'st1_mult', 'st1_period', 'st2_mult', 'st2_period',
     'ema1', 'ema2', 'ema3', 'rsi_period',
     'rsi_day_long', 'rsi_day_short', 'rsi_15_long', 'rsi_15_short',
-    'use_st1', 'use_st2', 'use_ema', 'use_rsi_day', 'use_rsi_15',
+    'use_st1', 'use_st2', 'use_ema1', 'use_ema2', 'use_ema3', 'use_rsi_day', 'use_rsi_15',
     'capital', 'qty', 'slippage',
     'use_sl', 'sl_points', 'use_target', 'target_points',
     'atr_trail_period', 'atr_trail_mult',
@@ -35,7 +35,7 @@
     'mtf_rsi_period4', 'mtf_rsi_long4', 'mtf_rsi_short4',
     'mtf_rsi_period5', 'mtf_rsi_long5', 'mtf_rsi_short5',
   ]);
-  const BOOLS = new Set(['use_st1', 'use_st2', 'use_ema', 'use_rsi_day', 'use_rsi_15', 'use_sl', 'use_target', 'mtf_rsi_use1', 'mtf_rsi_use2', 'mtf_rsi_use3', 'mtf_rsi_use4', 'mtf_rsi_use5']);
+  const BOOLS = new Set(['use_st1', 'use_st2', 'use_ema1', 'use_ema2', 'use_ema3', 'use_rsi_day', 'use_rsi_15', 'use_sl', 'use_target', 'mtf_rsi_use1', 'mtf_rsi_use2', 'mtf_rsi_use3', 'mtf_rsi_use4', 'mtf_rsi_use5']);
   const PRESET_FIELDS = FIELD_IDS.filter((k) =>
     !['start', 'end', 'capital', 'qty', 'slippage'].includes(k));
 
@@ -133,8 +133,10 @@
     const map = {
       use_st1: ['st1_mult', 'st1_period'],
       use_st2: ['st2_mult', 'st2_period'],
-      use_ema: ['ema1', 'ema2', 'ema3'],
     };
+    if ($('ema1')) $('ema1').disabled = !($('use_ema1') && $('use_ema1').checked);
+    if ($('ema2')) $('ema2').disabled = !($('use_ema2') && $('use_ema2').checked);
+    if ($('ema3')) $('ema3').disabled = !($('use_ema3') && $('use_ema3').checked);
     for (const [cb, fields] of Object.entries(map)) {
       const el = $(cb);
       const on = !!(el && el.checked);
@@ -573,7 +575,7 @@
     $('controls').addEventListener('submit', runBacktest);
     $('resetBtn').addEventListener('click', () => { applyDefaults(); hideError(); runBacktest(); });
     $('downloadTrades').addEventListener('click', downloadCsv);
-    ['use_st1', 'use_st2', 'use_ema', 'use_rsi_day', 'use_rsi_15', 'use_sl', 'use_target'].forEach((id) => {
+    ['use_st1', 'use_st2', 'use_ema1', 'use_ema2', 'use_ema3', 'use_rsi_day', 'use_rsi_15', 'use_sl', 'use_target'].forEach((id) => {
       $(id).addEventListener('change', updateDisabledInputs);
     });
     $('exit_mode').addEventListener('change', updateDisabledInputs);
