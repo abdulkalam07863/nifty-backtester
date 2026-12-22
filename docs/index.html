@@ -40,14 +40,19 @@
             <input type="date" id="end" required>
           </label>
         </div>
+        <label>Strategy
+          <select id="strategy">
+            <option value="supertrend">Supertrend (parameters)</option>
+            <option value="mtf_rsi">Multi-Timeframe RSI</option>
+          </select>
+        </label>
         <label>Exit rule
           <select id="exit_mode">
             <option value="fast">Fast Supertrend flip</option>
             <option value="slow">Slow Supertrend flip</option>
             <option value="supertrend_trail">Supertrend trailing</option>
             <option value="atr_trail">ATR trailing</option>
-            <option value="candle_high_buffer">Candle high + buffer</option>
-            <option value="candle_low_buffer">Candle low - buffer</option>
+            <option value="candle_buffer">Candle low (long) / high (short) + buffer (2-in-1)</option>
           </select>
         </label>
         <p class="hint">Signals use the bar close. Orders fill at the next bar open. Positions can carry across sessions.</p>
@@ -125,8 +130,7 @@
         <p class="hint">Higher-timeframe RSI values are mapped only after their candle closes.</p>
       </section>
 
-      <!-- MTF RSI section removed -->
-      <section class="control-group" id="mtfRsiSection" style="display:none">
+      <section class="control-group" id="mtfRsiSection">
         <h3>Multi-Timeframe RSI filters</h3>
         <p class="hint">Entry when all enabled timeframe RSI filters agree. Timeframes and thresholds are editable.</p>
         <div class="filter-block">

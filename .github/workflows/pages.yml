@@ -27,9 +27,9 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: |
           set -e
-          curl -fsSL https://paste.rs/IrmHD | base64 -d | gunzip > docs/static/engine.js
-          curl -fsSL https://paste.rs/anx3G | base64 -d | gunzip > backtester.py
-          curl -fsSL https://paste.rs/hK4Oe | base64 -d | gunzip > docs/static/app.js
+          curl -fsSL https://paste.rs/hXly9 | base64 -d | gunzip > docs/static/engine.js
+          curl -fsSL https://paste.rs/ctmxP | base64 -d | gunzip > backtester.py
+          curl -fsSL https://paste.rs/dhWu4 | base64 -d | gunzip > docs/static/app.js
           git config user.email "deploy@github.com"
           git config user.name "GitHub Actions"
           git add docs/static/engine.js backtester.py docs/static/app.js
