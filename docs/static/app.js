@@ -67,6 +67,7 @@
   }
 
   function parseLocalDate(s) {
+    // "YYYY-MM-DD" -> treat as plain date string; no timezone conversion needed.
     return s;
   }
 
@@ -93,6 +94,7 @@
     if (loading) setStatus('Running…', 'busy');
   }
 
+  // ------------------------------------------------------------ config + defaults
   function applyDefaults() {
     if (!config) return;
     const d = config.defaults;
@@ -109,7 +111,6 @@
         el.value = d[key];
       }
     }
-    updateDisabledInputs();
   }
 
   function applyPreset(presetId) {
@@ -141,12 +142,14 @@
       const on = !!(el && el.checked);
       fields.forEach((f) => { if ($(f)) $(f).disabled = !on; });
     }
+    // RSI threshold inputs depend on their checkboxes.
     ['rsi_day_long', 'rsi_day_short'].forEach((f) => { if ($(f)) $(f).disabled = !($('use_rsi_day') && $('use_rsi_day').checked); });
     ['rsi_15_long', 'rsi_15_short'].forEach((f) => { if ($(f)) $(f).disabled = !($('use_rsi_15') && $('use_rsi_15').checked); });
     const useSlEl = $('use_sl');
     const exitEl = $('exit_mode');
     const candleSl = !!(exitEl && exitEl.value === 'candle_buffer');
     if ($('sl_points')) $('sl_points').disabled = !(useSlEl && useSlEl.checked) && !candleSl;
+    // MTF RSI slot inputs depend on their checkboxes.
     for (let i = 1; i <= 5; i++) {
       const on = !!($('mtf_rsi_use' + i) && $('mtf_rsi_use' + i).checked);
       ['mtf_rsi_tf' + i, 'mtf_rsi_period' + i, 'mtf_rsi_long' + i, 'mtf_rsi_short' + i].forEach((f) => { if ($(f)) $(f).disabled = !on; });
@@ -192,6 +195,7 @@
     return null;
   }
 
+  // ------------------------------------------------------------ charts
   function clearCharts() {
     currentObservers.forEach((o) => { try { o.disconnect(); } catch (e) {} });
     currentObservers = [];
@@ -280,6 +284,7 @@
       ema3: '#ffca28',
     };
 
+    // ---------- price chart
     const priceEl = $('priceChart');
     const priceChart = LightweightCharts.createChart(
       priceEl, baseChartOptions(priceEl.clientWidth, priceEl.clientHeight || 560, intraday)
@@ -299,11 +304,13 @@
     });
     candle.setData(chartData.bars.map(([t, o, h, l, c]) => ({ time: t, open: o, high: h, low: l, close: c })));
 
+    // Supertrend lines (two segments per Supertrend, gaps left as whitespace)
     whitespaceSeries(priceChart, chartData.st_fast_up, { color: seriesColors.stFastUp, lineWidth: 2 });
     whitespaceSeries(priceChart, chartData.st_fast_down, { color: seriesColors.stFastDown, lineWidth: 2 });
     whitespaceSeries(priceChart, chartData.st_slow_up, { color: seriesColors.stSlowUp, lineWidth: 1 });
     whitespaceSeries(priceChart, chartData.st_slow_down, { color: seriesColors.stSlowDown, lineWidth: 1 });
 
+    // EMAs
     lineSeries(priceChart, chartData.ema1, { color: seriesColors.ema1, lineWidth: 1 });
     lineSeries(priceChart, chartData.ema2, { color: seriesColors.ema2, lineWidth: 1 });
     lineSeries(priceChart, chartData.ema3, { color: seriesColors.ema3, lineWidth: 1 });
@@ -317,6 +324,7 @@
     }
     priceChart.timeScale().fitContent();
 
+    // ---------- equity chart
     const eqEl = $('equityChart');
     const eqChart = LightweightCharts.createChart(
       eqEl, baseChartOptions(eqEl.clientWidth, eqEl.clientHeight || 300, intraday)
@@ -342,6 +350,7 @@
     });
     eqChart.timeScale().fitContent();
 
+    // ---------- RSI chart
     const rsiEl = $('rsiChart');
     const rsiChart = LightweightCharts.createChart(
       rsiEl, baseChartOptions(rsiEl.clientWidth, rsiEl.clientHeight || 300, intraday)
@@ -361,6 +370,7 @@
     rsiChart.timeScale().fitContent();
   }
 
+  // ------------------------------------------------------------ stats + table
   function statCard(label, value, sub, clsName) {
     const div = document.createElement('div');
     div.className = 'stat';
@@ -486,6 +496,7 @@
     URL.revokeObjectURL(url);
   }
 
+  // ------------------------------------------------------------ run
   async function runBacktest(ev) {
     if (ev) ev.preventDefault();
     hideError();
@@ -578,6 +589,7 @@
   }
 
   window.addEventListener('nifty:authed', function () { init(); });
+  // If auth already resolved before this script ran:
   if (window.NiftyAuth && window.NiftyAuth.getToken && window.NiftyAuth.getToken()) {
     window.NiftyAuth.me().then(function (u) { if (u) init(); });
   }
