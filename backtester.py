@@ -1901,6 +1901,8 @@ class BacktestEngine:
         capital = float(p['capital'])
         qty_lots = float(p['qty'])
         slip = float(p['slippage'])
+        use_sl = bool(p.get('use_sl', False))
+        sl_points = float(p.get('sl_points', 50.0))
         use_target = bool(p.get('use_target', False))
         target_points = float(p.get('target_points', 100.0))
         buffer = float(p.get('mtfb_sl_buffer', 5.0))
@@ -1959,7 +1961,10 @@ class BacktestEngine:
                     entry_idx = i
                     entry_ts = ts[i]
                     entry_lot_size = nifty_lot_size(ts[i])
-                    sl_price = float(pending['stop'])
+                    if use_sl:
+                        sl_price = (entry_price - sl_points) if pos == 1 else (entry_price + sl_points)
+                    else:
+                        sl_price = float(pending['stop'])
                     target_price = (entry_price + target_points) if pos == 1 else (entry_price - target_points)
                     max_fav = 0.0
                     max_adv = 0.0
@@ -1968,29 +1973,38 @@ class BacktestEngine:
 
             if pos != 0:
                 long = pos == 1
-                fav = (h[i] - entry_price) if long else (entry_price - l[i])
-                adv = (entry_price - l[i]) if long else (h[i] - entry_price)
-                if fav > max_fav:
-                    max_fav = float(fav)
-                if adv > max_adv:
-                    max_adv = float(adv)
                 exit_px = None
                 reason = None
+                # Gap through the stop or target fills at the bar open, not the level.
                 if long and l[i] <= sl_price:
-                    exit_px = sl_price; reason = 'stop_loss'
+                    exit_px = float(o[i]) if o[i] < sl_price else sl_price; reason = 'stop_loss'
                 elif (not long) and h[i] >= sl_price:
-                    exit_px = sl_price; reason = 'stop_loss'
+                    exit_px = float(o[i]) if o[i] > sl_price else sl_price; reason = 'stop_loss'
                 if exit_px is None and use_target and target_price:
                     if long and h[i] >= target_price:
-                        exit_px = target_price; reason = 'target'
+                        exit_px = float(o[i]) if o[i] > target_price else target_price; reason = 'target'
                     elif (not long) and l[i] <= target_price:
-                        exit_px = target_price; reason = 'target'
+                        exit_px = float(o[i]) if o[i] < target_price else target_price; reason = 'target'
                 if exit_px is not None:
+                    # Count excursion only up to the exit price, not the rest of the exit bar.
+                    fav_exit = (exit_px - entry_price) if long else (entry_price - exit_px)
+                    adv_exit = (entry_price - exit_px) if long else (exit_px - entry_price)
+                    if fav_exit > max_fav:
+                        max_fav = float(fav_exit)
+                    if adv_exit > max_adv:
+                        max_adv = float(adv_exit)
                     add_trade(i, ts[i], exit_px, reason)
                     pos = 0
                     entry_lot_size = 0
                     sl_price = 0.0
                     target_price = 0.0
+                else:
+                    fav = (h[i] - entry_price) if long else (entry_price - l[i])
+                    adv = (entry_price - l[i]) if long else (h[i] - entry_price)
+                    if fav > max_fav:
+                        max_fav = float(fav)
+                    if adv > max_adv:
+                        max_adv = float(adv)
 
             if pos != 0:
                 in_market += 1

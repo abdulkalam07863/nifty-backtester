@@ -552,7 +552,9 @@
         'Tested ' + meta.bars_tested.toLocaleString('en-IN') + ' bars from ' + meta.first_bar +
         ' to ' + meta.last_bar + ' · MTF RSI Breakout · Daily >' + params.mtfb_daily_long +
         '/<' + params.mtfb_daily_short + ' · Lower TF prev <' + params.mtfb_prev_up +
-        ' & cross >' + params.mtfb_cross_up + ' (short reverse) · SL buffer ' + params.mtfb_sl_buffer + ' pts';
+        ' & cross >' + params.mtfb_cross_up + ' (short reverse) · ' +
+        (params.use_sl ? 'SL ' + params.sl_points + ' pts' : 'SL buffer ' + params.mtfb_sl_buffer + ' pts') +
+        (params.use_target ? ' · Target ' + params.target_points + ' pts' : '');
     } else {
       $('metaLine').textContent =
         'Tested ' + meta.bars_tested.toLocaleString('en-IN') + ' bars from ' + meta.first_bar +

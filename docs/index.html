@@ -268,7 +268,7 @@
 
       <section class="control-group" id="mtfBreakoutSection">
         <h3>MTF RSI Breakout filters</h3>
-        <p class="hint">Long: Daily RSI above 60. The selected trade timeframe RSI goes from previous candle below 50 to current candle above 60. Other enabled lower timeframes must have current RSI above 60. Short is the reverse. Entry is a stop order at the signal candle high (long) or low (short), valid for the next candle only. Stop loss is the signal candle low/high plus buffer.</p>
+        <p class="hint">Long: Daily RSI above 60. The selected trade timeframe RSI goes from previous candle below 50 to current candle above 60. Other enabled lower timeframes must have current RSI above 60. Short is the reverse. Entry is a stop order at the signal candle high (long) or low (short), valid for the next candle only. If Risk management Stop loss is on, stop loss is a fixed number of points from entry. If it is off, stop loss is the signal candle low/high plus buffer. Target uses Risk management Target points when it is on. Gap exits fill at the bar open.</p>
         <div class="row two">
           <label>Daily RSI above (long)
             <input type="number" id="mtfb_daily_long" step="any" min="0" max="100" value="60">

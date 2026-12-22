@@ -1898,6 +1898,8 @@
     const capital = p.capital;
     const qty = p.qty;
     const slip = p.slippage;
+    const useSl = !!p.use_sl;
+    const slPoints = p.sl_points;
     const useTarget = !!p.use_target;
     const targetPoints = p.target_points;
     const buffer = p.mtfb_sl_buffer;
@@ -1950,7 +1952,7 @@
           entryIdx = i;
           entryEpoch = epoch[i];
           entryLotSize = niftyLotSize(epoch[i]);
-          slPrice = pending.stop;
+          slPrice = useSl ? (pos === 1 ? entryPrice - slPoints : entryPrice + slPoints) : pending.stop;
           targetPrice = useTarget
             ? (pos === 1 ? entryPrice + targetPoints : entryPrice - targetPoints)
             : 0;
@@ -1963,21 +1965,33 @@
 
       if (pos !== 0) {
         const long = pos === 1;
-        const fav = long ? h[i] - entryPrice : entryPrice - l[i];
-        const adv = long ? entryPrice - l[i] : h[i] - entryPrice;
-        if (fav > maxFav) maxFav = fav;
-        if (adv > maxAdv) maxAdv = adv;
-
         let exitPx = null, reason = null;
-        if (long && l[i] <= slPrice) { exitPx = slPrice; reason = 'stop_loss'; }
-        else if (!long && h[i] >= slPrice) { exitPx = slPrice; reason = 'stop_loss'; }
+        // Gap through the stop or target fills at the bar open, not the level.
+        if (long && l[i] <= slPrice) {
+          exitPx = o[i] < slPrice ? o[i] : slPrice; reason = 'stop_loss';
+        } else if (!long && h[i] >= slPrice) {
+          exitPx = o[i] > slPrice ? o[i] : slPrice; reason = 'stop_loss';
+        }
         if (exitPx === null && useTarget && targetPrice) {
-          if (long && h[i] >= targetPrice) { exitPx = targetPrice; reason = 'target'; }
-          else if (!long && l[i] <= targetPrice) { exitPx = targetPrice; reason = 'target'; }
+          if (long && h[i] >= targetPrice) {
+            exitPx = o[i] > targetPrice ? o[i] : targetPrice; reason = 'target';
+          } else if (!long && l[i] <= targetPrice) {
+            exitPx = o[i] < targetPrice ? o[i] : targetPrice; reason = 'target';
+          }
         }
         if (exitPx !== null) {
+          // Count excursion only up to the exit price, not the rest of the exit bar.
+          const favExit = long ? exitPx - entryPrice : entryPrice - exitPx;
+          const advExit = long ? entryPrice - exitPx : exitPx - entryPrice;
+          if (favExit > maxFav) maxFav = favExit;
+          if (advExit > maxAdv) maxAdv = advExit;
           addTrade(i, epoch[i], exitPx, reason);
           pos = 0; entryLotSize = 0; slPrice = 0; targetPrice = 0;
+        } else {
+          const fav = long ? h[i] - entryPrice : entryPrice - l[i];
+          const adv = long ? entryPrice - l[i] : h[i] - entryPrice;
+          if (fav > maxFav) maxFav = fav;
+          if (adv > maxAdv) maxAdv = adv;
         }
       }
 

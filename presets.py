@@ -96,7 +96,7 @@ PRESETS = {
     },
     'mtf_rsi_breakout': {
         'label': 'MTF RSI Breakout · 6 TFs',
-        'description': 'Daily RSI above 60, selected timeframe RSI flips from previous candle < 50 to current > 60, and other lower timeframes (4H, 1H, 30m, 15m, 5m) stay above 60. Entry on signal candle high/low break in the next candle. Stop loss at signal candle low/high plus 5 point buffer.',
+        'description': 'Daily RSI above 60, selected timeframe RSI flips from previous candle < 50 to current > 60, and other lower timeframes (4H, 1H, 30m, 15m, 5m) stay above 60. Entry on signal candle high/low break in the next candle. Stop loss at signal candle low/high plus 5 point buffer when the fixed stop loss is off; target and stop use the Risk management point values when they are on.',
         'params': {
             'strategy': 'mtf_rsi_breakout',
             'timeframe': '5m',
