@@ -83,6 +83,27 @@ PRESETS = {
             'slippage': 2.0,
         },
     },
+    'mtf_rsi': {
+        'label': 'Multi-TF RSI · daily/4H/30/15/5',
+        'description': 'Entry when RSI on daily, 4H, 30m, 15m and 5m all agree above/below 50. Editable timeframes and thresholds.',
+        'params': {
+            'strategy': 'mtf_rsi',
+            'timeframe': '5m',
+            'direction': 'both',
+            'exit_mode': 'fast',
+            'capital': 100000.0,
+        },
+    },
+    'mtf_rsi_breakout': {
+        'label': 'MTF RSI Breakout · 6 TFs',
+        'description': 'Daily RSI above 60, selected timeframe RSI flips from previous candle < 50 to current > 60, and other lower timeframes (4H, 1H, 30m, 15m, 5m) stay above 60. Entry on signal candle high/low break in the next candle. Stop loss at signal candle low/high plus 5 point buffer.',
+        'params': {
+            'strategy': 'mtf_rsi_breakout',
+            'timeframe': '5m',
+            'direction': 'both',
+            'capital': 100000.0,
+        },
+    },
     'heikin_ashi_adx_rsi': {
         'label': 'Heikin Ashi + ADX + RSI · 15m',
         'description': 'Heikin Ashi strong candles with ADX(11) 26-45 rising, RSI(9) >52/<48, +DI/-DI gap, 30-WMA trend filter; 3-bar confirmation; 0.5% stop / 1.5% target; forced exit at session close. Slippage 2 points/side.',

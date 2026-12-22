@@ -23,6 +23,16 @@
     mtf_rsi_tf3: '30m', mtf_rsi_period3: 14, mtf_rsi_long3: 50.0, mtf_rsi_short3: 50.0, mtf_rsi_use3: true,
     mtf_rsi_tf4: '15m', mtf_rsi_period4: 14, mtf_rsi_long4: 50.0, mtf_rsi_short4: 50.0, mtf_rsi_use4: true,
     mtf_rsi_tf5: '5m', mtf_rsi_period5: 14, mtf_rsi_long5: 50.0, mtf_rsi_short5: 50.0, mtf_rsi_use5: true,
+    mtfb_tf1: '1D', mtfb_period1: 14, mtfb_use1: true,
+    mtfb_tf2: '240m', mtfb_period2: 14, mtfb_use2: true,
+    mtfb_tf3: '60m', mtfb_period3: 14, mtfb_use3: true,
+    mtfb_tf4: '30m', mtfb_period4: 14, mtfb_use4: true,
+    mtfb_tf5: '15m', mtfb_period5: 14, mtfb_use5: true,
+    mtfb_tf6: '5m', mtfb_period6: 14, mtfb_use6: true,
+    mtfb_daily_long: 60.0, mtfb_daily_short: 40.0,
+    mtfb_prev_up: 50.0, mtfb_cross_up: 60.0,
+    mtfb_prev_down: 50.0, mtfb_cross_down: 40.0,
+    mtfb_sl_buffer: 5.0,
     capital: 100000.0, qty: 1.0, slippage: 0.0,
     use_sl: false, sl_points: 50.0,
     use_target: false, target_points: 100.0,
@@ -35,6 +45,7 @@
   const emaCache = new Map();
   const rsiAvailCache = new Map();
   const rsiMapCache = new Map();
+  const rsiPrevCache = new Map();
   const sourceBarsCache = new Map();
 
   function round2(x) {
@@ -357,6 +368,27 @@
     return out;
   }
 
+  function mapRsiWithPrev(base, tf, tfBars, period) {
+    const key = base.n + '|' + base.epoch[0] + '|' + tf + '|' + period;
+    let cached = rsiPrevCache.get(key);
+    if (cached) return cached;
+    const av = getRsiAvailability(tf, tfBars, period);
+    const cur = new Float64Array(base.n).fill(NaN);
+    const prev = new Float64Array(base.n).fill(NaN);
+    let j = -1;
+    for (let i = 0; i < base.n; i++) {
+      const sig = base.closeEpoch[i];
+      while (j + 1 < av.avail.length && av.avail[j + 1] <= sig) j++;
+      if (j >= 0) {
+        cur[i] = av.vals[j];
+        if (j >= 1) prev[i] = av.vals[j - 1];
+      }
+    }
+    cached = { cur, prev };
+    rsiPrevCache.set(key, cached);
+    return cached;
+  }
+
   // ------------------------------------------------------------ mtf helpers
   function normMtfTf(s) {
     s = String(s).trim().toLowerCase();
@@ -482,7 +514,7 @@
       throw new Error('Invalid start or end date');
     }
     if (p.start > p.end) throw new Error('Start date must be on or before end date');
-    if (!['supertrend', 'triple_ema', 'heikin_ashi_adx_rsi', 'amberfs', 'mtf_rsi'].includes(p.strategy)) throw new Error('Strategy must be supertrend, triple_ema, heikin_ashi_adx_rsi, amberfs or mtf_rsi');
+    if (!['supertrend', 'triple_ema', 'heikin_ashi_adx_rsi', 'amberfs', 'mtf_rsi', 'mtf_rsi_breakout'].includes(p.strategy)) throw new Error('Strategy must be supertrend, triple_ema, heikin_ashi_adx_rsi, amberfs, mtf_rsi or mtf_rsi_breakout');
     if (!['both', 'long', 'short'].includes(p.direction)) throw new Error('Direction must be both, long or short');
     if (!['fast', 'slow', 'supertrend_trail', 'atr_trail'].includes(p.exit_mode)) throw new Error('Exit rule must be fast, slow, supertrend_trail or atr_trail');
     p.st1_mult = asNum(p.st1_mult, 'Supertrend 1 multiplier', 0.05, 50);
@@ -513,6 +545,15 @@
       p['mtf_rsi_short' + i] = asNum(p['mtf_rsi_short' + i], 'MTF RSI ' + i + ' short threshold', 0, 100);
       p['mtf_rsi_use' + i] = asBool(p['mtf_rsi_use' + i]);
     }
+    for (let i = 1; i <= 6; i++) {
+      p['mtfb_tf' + i] = normMtfTf(p['mtfb_tf' + i]);
+      p['mtfb_period' + i] = asInt(p['mtfb_period' + i], 'MTF breakout ' + i + ' period', 2, 100);
+      p['mtfb_use' + i] = asBool(p['mtfb_use' + i]);
+    }
+    for (const k of ['mtfb_daily_long', 'mtfb_daily_short', 'mtfb_prev_up', 'mtfb_cross_up', 'mtfb_prev_down', 'mtfb_cross_down']) {
+      p[k] = asNum(p[k], k.replace(/_/g, ' '), 0, 100);
+    }
+    p.mtfb_sl_buffer = asNum(p.mtfb_sl_buffer, 'MTF breakout SL buffer', 0, 100000);
     return p;
   }
 
@@ -1132,6 +1173,7 @@
     if (p.strategy === 'heikin_ashi_adx_rsi') return runHeikinAshi(p);
     if (p.strategy === 'amberfs') return runAmberfs(p);
     if (p.strategy === 'mtf_rsi') return runMtfRsi(p);
+    if (p.strategy === 'mtf_rsi_breakout') return runMtfRsiBreakout(p);
     const tf = p.timeframe;
     const startC = dateIntOf(p.start);
     const endC = dateIntOf(p.end);
@@ -1759,6 +1801,293 @@
       side: t.side, entry_time: t.entry_time, entry_price: t.entry_price,
       exit_time: t.exit_time, exit_price: t.exit_price,
       pnl_points: t.pnl_points, pnl_amount: t.pnl_amount,
+      lot_size: t.lot_size, bars_held: t.bars_held, exit_reason: t.exit_reason,
+    }));
+    const meta = {
+      timeframe: tf, from: p.start, to: p.end,
+      bars_tested: n, chart_bars: chartBars, chart_truncated: chartStart > 0,
+      first_bar: fmtWall(epoch[0], tf === '1D'),
+      last_bar: fmtWall(epoch[n - 1], tf === '1D'),
+      params: Object.assign({}, p),
+    };
+    return { meta, stats, chart, equity: equityCurve, trades: publicTrades };
+  }
+
+  async function runMtfRsiBreakout(p) {
+    const tf = p.timeframe;
+    const startC = dateIntOf(p.start);
+    const endC = dateIntOf(p.end);
+    const base = await loadTimeframe(tf);
+
+    // Slot 1 is the Daily filter. Slots 2..6 are lower-timeframe cross filters.
+    const slots = [];
+    for (let i = 1; i <= 6; i++) {
+      slots.push({
+        idx: i,
+        use: !!p['mtfb_use' + i],
+        src: normMtfTf(p['mtfb_tf' + i]),
+        period: p['mtfb_period' + i],
+      });
+    }
+    const slotRsi = [];
+    for (const slot of slots) {
+      if (!slot.use) { slotRsi.push({ slot, cur: null, prev: null }); continue; }
+      const srcBars = await loadSourceBars(slot.src);
+      const m = mapRsiWithPrev(base, slot.src, srcBars, slot.period);
+      slotRsi.push({ slot, cur: m.cur, prev: m.prev });
+    }
+    const daily = slotRsi[0];
+    const lowers = slotRsi.slice(1).filter((x) => x.slot.use);
+    const triggerIdx = lowers.findIndex((x) => x.slot.src === tf) >= 0
+      ? lowers.findIndex((x) => x.slot.src === tf) : 0;
+    const condLongFull = new Uint8Array(base.n);
+    const condShortFull = new Uint8Array(base.n);
+    for (let i = 0; i < base.n; i++) {
+      let lOK = true, sOK = true;
+      if (daily.slot.use) {
+        const d = daily.cur[i];
+        lOK = Number.isFinite(d) && d > p.mtfb_daily_long;
+        sOK = Number.isFinite(d) && d < p.mtfb_daily_short;
+      }
+      for (let k = 0; k < lowers.length; k++) {
+        const x = lowers[k];
+        const cv = x.cur[i], pv = x.prev[i];
+        const finite = Number.isFinite(cv) && Number.isFinite(pv);
+        const isTrigger = k === triggerIdx;
+        if (lOK) {
+          if (isTrigger) {
+            if (!(finite && pv < p.mtfb_prev_up && cv > p.mtfb_cross_up)) lOK = false;
+          } else if (!(Number.isFinite(cv) && cv > p.mtfb_cross_up)) {
+            lOK = false;
+          }
+        }
+        if (sOK) {
+          if (isTrigger) {
+            if (!(finite && pv > p.mtfb_prev_down && cv < p.mtfb_cross_down)) sOK = false;
+          } else if (!(Number.isFinite(cv) && cv < p.mtfb_cross_down)) {
+            sOK = false;
+          }
+        }
+        if (!lOK && !sOK) break;
+      }
+      condLongFull[i] = lOK ? 1 : 0;
+      condShortFull[i] = sOK ? 1 : 0;
+    }
+
+    const lo = lowerBound(base.dates, startC, 0, base.n);
+    const hi = upperBound(base.dates, endC, 0, base.n);
+    if (lo >= hi) throw new Error('No bars in the selected date range.');
+    const n = hi - lo;
+
+    const epoch = base.epoch.subarray(lo, hi);
+    const o = base.open.subarray(lo, hi);
+    const h = base.high.subarray(lo, hi);
+    const l = base.low.subarray(lo, hi);
+    const c = base.close.subarray(lo, hi);
+
+    const allowLong = p.direction === 'both' || p.direction === 'long';
+    const allowShort = p.direction === 'both' || p.direction === 'short';
+
+    const enabledRsi = slotRsi.filter((x) => x.slot.use);
+    let rsiChartA = null, rsiChartB = null;
+    if (enabledRsi.length > 0) {
+      rsiChartA = enabledRsi[0].cur.subarray(lo, hi);
+      rsiChartB = (enabledRsi.length > 1 ? enabledRsi[enabledRsi.length - 1].cur : enabledRsi[0].cur).subarray(lo, hi);
+    }
+
+    const capital = p.capital;
+    const qty = p.qty;
+    const slip = p.slippage;
+    const useTarget = !!p.use_target;
+    const targetPoints = p.target_points;
+    const buffer = p.mtfb_sl_buffer;
+
+    const equity = new Float64Array(n);
+    const trades = [];
+    let pos = 0, entryPrice = 0, entryIdx = -1, entryEpoch = 0, entryLotSize = 0;
+    let slPrice = 0, targetPrice = 0, maxFav = 0, maxAdv = 0;
+    let signalEpoch = 0;
+    let pending = null;
+    let realized = 0, inMarketBars = 0;
+
+    function addTrade(exitIdx, exitEpoch, exitPrice, reason) {
+      const lotSize = entryLotSize || niftyLotSize(entryEpoch);
+      const pnlPts = (exitPrice - entryPrice) * pos;
+      const pnlAmt = pnlPts * qty * lotSize;
+      realized += pnlAmt;
+      trades.push({
+        side: pos === 1 ? 'long' : 'short',
+        signal_time: fmtWall(signalEpoch, tf === '1D'),
+        entry_time: fmtWall(entryEpoch, tf === '1D'),
+        entry_price: round2(entryPrice),
+        exit_time: fmtWall(exitEpoch, tf === '1D'),
+        exit_price: round2(exitPrice),
+        pnl_points: round2(pnlPts),
+        pnl_amount: round2(pnlAmt),
+        max_fav_points: round2(maxFav),
+        max_adv_points: round2(maxAdv),
+        lot_size: lotSize,
+        bars_held: exitIdx - entryIdx,
+        exit_reason: reason,
+        entry_idx: entryIdx,
+        exit_idx: exitIdx,
+      });
+    }
+
+    for (let i = 0; i < n; i++) {
+      // Breakout order placed at the signal candle close; valid for this bar only.
+      if (pending && pos === 0) {
+        const side = pending.side;
+        let fillPx = null;
+        if (side === 1 && h[i] > pending.level) {
+          fillPx = (o[i] > pending.level ? o[i] : pending.level) + slip;
+        } else if (side === -1 && l[i] < pending.level) {
+          fillPx = (o[i] < pending.level ? o[i] : pending.level) - slip;
+        }
+        if (fillPx !== null) {
+          pos = side;
+          entryPrice = fillPx;
+          entryIdx = i;
+          entryEpoch = epoch[i];
+          entryLotSize = niftyLotSize(epoch[i]);
+          slPrice = pending.stop;
+          targetPrice = useTarget
+            ? (pos === 1 ? entryPrice + targetPoints : entryPrice - targetPoints)
+            : 0;
+          maxFav = 0;
+          maxAdv = 0;
+          signalEpoch = pending.signalEpoch;
+        }
+        pending = null;
+      }
+
+      if (pos !== 0) {
+        const long = pos === 1;
+        const fav = long ? h[i] - entryPrice : entryPrice - l[i];
+        const adv = long ? entryPrice - l[i] : h[i] - entryPrice;
+        if (fav > maxFav) maxFav = fav;
+        if (adv > maxAdv) maxAdv = adv;
+
+        let exitPx = null, reason = null;
+        if (long && l[i] <= slPrice) { exitPx = slPrice; reason = 'stop_loss'; }
+        else if (!long && h[i] >= slPrice) { exitPx = slPrice; reason = 'stop_loss'; }
+        if (exitPx === null && useTarget && targetPrice) {
+          if (long && h[i] >= targetPrice) { exitPx = targetPrice; reason = 'target'; }
+          else if (!long && l[i] <= targetPrice) { exitPx = targetPrice; reason = 'target'; }
+        }
+        if (exitPx !== null) {
+          addTrade(i, epoch[i], exitPx, reason);
+          pos = 0; entryLotSize = 0; slPrice = 0; targetPrice = 0;
+        }
+      }
+
+      if (pos !== 0) inMarketBars++;
+      const unreal = pos !== 0 ? pos * (c[i] - entryPrice) * qty * entryLotSize : 0;
+      equity[i] = capital + realized + unreal;
+
+      if (i === n - 1) break;
+
+      if (pos === 0 && !pending) {
+        const gi = lo + i;
+        const isNewLong = allowLong && condLongFull[gi] === 1 && (gi === 0 || condLongFull[gi - 1] === 0);
+        const isNewShort = allowShort && condShortFull[gi] === 1 && (gi === 0 || condShortFull[gi - 1] === 0);
+        if (isNewLong) {
+          pending = { side: 1, level: h[i], stop: l[i] - buffer, signalEpoch: epoch[i] };
+        } else if (isNewShort) {
+          pending = { side: -1, level: l[i], stop: h[i] + buffer, signalEpoch: epoch[i] };
+        }
+      }
+    }
+
+    if (pos !== 0) {
+      const exitPx = pos === 1 ? c[n - 1] - slip : c[n - 1] + slip;
+      addTrade(n - 1, epoch[n - 1], exitPx, 'end_of_data');
+      pos = 0; entryLotSize = 0;
+      equity[n - 1] = capital + realized;
+    }
+
+    const finalEquity = equity[n - 1];
+    const totalPnl = finalEquity - capital;
+    const totalReturnPct = capital ? (totalPnl / capital) * 100 : 0;
+    const days = (epoch[n - 1] - epoch[0]) / 86400;
+    const years = days / 365.25;
+    const cagrPct = years > 0 && finalEquity > 0 && capital > 0 ? (Math.pow(finalEquity / capital, 1 / years) - 1) * 100 : 0;
+    let peak = -Infinity, maxDd = 0;
+    for (let i = 0; i < n; i++) {
+      if (equity[i] > peak) peak = equity[i];
+      const dd = peak > 0 ? (equity[i] - peak) / peak : 0;
+      if (dd < maxDd) maxDd = dd;
+    }
+    const exposurePct = n ? (inMarketBars / n) * 100 : 0;
+    const buyHoldPct = n && c[0] ? (c[n - 1] / c[0] - 1) * 100 : 0;
+    let grossProfit = 0, grossLoss = 0, winsCount = 0, lossesCount = 0;
+    let sumAmt = 0, sumWin = 0, sumLoss = 0, sumPts = 0;
+    let curLoss = 0, maxConsecLoss = 0;
+    for (const t of trades) {
+      sumAmt += t.pnl_amount; sumPts += t.pnl_points;
+      if (t.pnl_amount > 0) { winsCount++; grossProfit += t.pnl_amount; sumWin += t.pnl_amount; curLoss = 0; }
+      else if (t.pnl_amount < 0) { lossesCount++; grossLoss += t.pnl_amount; sumLoss += t.pnl_amount; curLoss++; if (curLoss > maxConsecLoss) maxConsecLoss = curLoss; }
+      else curLoss = 0;
+    }
+    const nTrades = trades.length;
+    const winRate = nTrades ? (winsCount / nTrades) * 100 : 0;
+    const profitFactor = grossLoss < 0 ? grossProfit / Math.abs(grossLoss) : null;
+    const avgTrade = nTrades ? sumAmt / nTrades : 0;
+    const avgWin = winsCount ? sumWin / winsCount : 0;
+    const avgLoss = lossesCount ? sumLoss / lossesCount : 0;
+    const stats = {
+      net_pnl: round2(totalPnl), total_points: round2(nTrades ? sumPts : 0),
+      return_pct: round2(totalReturnPct), cagr_pct: round2(cagrPct),
+      max_drawdown_pct: round2(maxDd * 100), trades: nTrades,
+      win_rate: round2(winRate), wins: winsCount, losses: lossesCount,
+      profit_factor: profitFactor === null ? null : roundN(profitFactor, 3),
+      avg_trade: round2(avgTrade), avg_win: round2(avgWin), avg_loss: round2(avgLoss),
+      max_consec_losses: maxConsecLoss, exposure_pct: round2(exposurePct),
+      buy_hold_pct: round2(buyHoldPct), final_equity: round2(finalEquity),
+      capital: capital, bars_tested: n, years: round2(years),
+    };
+
+    const chartStart = Math.max(0, n - MAX_CHART_BARS);
+    const chartBars = n - chartStart;
+    const bars = new Array(chartBars);
+    const rsiAPts = [], rsiBPts = [];
+    for (let k = 0; k < chartBars; k++) {
+      const i = chartStart + k;
+      const t = epoch[i];
+      bars[k] = [t, round2(o[i]), round2(h[i]), round2(l[i]), round2(c[i])];
+      if (rsiChartA && Number.isFinite(rsiChartA[i])) rsiAPts.push([t, round2(rsiChartA[i])]);
+      if (rsiChartB && Number.isFinite(rsiChartB[i])) rsiBPts.push([t, round2(rsiChartB[i])]);
+    }
+    const markers = [];
+    for (const t of trades) {
+      const ei = t.entry_idx, xi = t.exit_idx;
+      if (ei >= chartStart) markers.push({ time: epoch[ei], position: t.side === 'long' ? 'belowBar' : 'aboveBar', color: t.side === 'long' ? '#26a69a' : '#ef5350', shape: t.side === 'long' ? 'arrowUp' : 'arrowDown', text: t.side === 'long' ? 'L' : 'S' });
+      if (xi >= chartStart) markers.push({ time: epoch[xi], position: t.side === 'long' ? 'aboveBar' : 'belowBar', color: '#8b949e', shape: 'circle', text: 'X' });
+    }
+    markers.sort((a, b) => (a.time - b.time) || ((a.text === 'X' ? 1 : 0) - (b.text === 'X' ? 1 : 0)));
+    const chart = {
+      bars, ema1: [], ema2: [], ema3: [],
+      st_fast_up: [], st_fast_down: [], st_slow_up: [], st_slow_down: [],
+      rsi_day: rsiAPts, rsi_15: rsiBPts,
+      chart_start_time: epoch[chartStart], chart_bars: chartBars,
+      total_bars: n, truncated: chartStart > 0, markers,
+    };
+
+    const equityCurve = [];
+    if (n > MAX_EQUITY_POINTS) {
+      let last = -1;
+      for (let k = 0; k < MAX_EQUITY_POINTS; k++) {
+        const idx2 = Math.round(k * (n - 1) / (MAX_EQUITY_POINTS - 1));
+        if (idx2 !== last) { equityCurve.push([epoch[idx2], round2(equity[idx2])]); last = idx2; }
+      }
+    } else {
+      for (let i = 0; i < n; i++) equityCurve.push([epoch[i], round2(equity[i])]);
+    }
+    const publicTrades = trades.map((t) => ({
+      side: t.side, signal_time: t.signal_time, entry_time: t.entry_time, entry_price: t.entry_price,
+      exit_time: t.exit_time, exit_price: t.exit_price,
+      pnl_points: t.pnl_points, pnl_amount: t.pnl_amount,
+      max_fav_points: t.max_fav_points, max_adv_points: t.max_adv_points,
       lot_size: t.lot_size, bars_held: t.bars_held, exit_reason: t.exit_reason,
     }));
     const meta = {

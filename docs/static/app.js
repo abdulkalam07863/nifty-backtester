@@ -22,6 +22,14 @@
     'mtf_rsi_tf3', 'mtf_rsi_period3', 'mtf_rsi_long3', 'mtf_rsi_short3', 'mtf_rsi_use3',
     'mtf_rsi_tf4', 'mtf_rsi_period4', 'mtf_rsi_long4', 'mtf_rsi_short4', 'mtf_rsi_use4',
     'mtf_rsi_tf5', 'mtf_rsi_period5', 'mtf_rsi_long5', 'mtf_rsi_short5', 'mtf_rsi_use5',
+    'mtfb_tf1', 'mtfb_period1', 'mtfb_use1',
+    'mtfb_tf2', 'mtfb_period2', 'mtfb_use2',
+    'mtfb_tf3', 'mtfb_period3', 'mtfb_use3',
+    'mtfb_tf4', 'mtfb_period4', 'mtfb_use4',
+    'mtfb_tf5', 'mtfb_period5', 'mtfb_use5',
+    'mtfb_tf6', 'mtfb_period6', 'mtfb_use6',
+    'mtfb_daily_long', 'mtfb_daily_short', 'mtfb_prev_up', 'mtfb_cross_up',
+    'mtfb_prev_down', 'mtfb_cross_down', 'mtfb_sl_buffer',
   ];
   const NUMERIC = new Set([
     'st1_mult', 'st1_period', 'st2_mult', 'st2_period',
@@ -34,9 +42,13 @@
     'mtf_rsi_period3', 'mtf_rsi_long3', 'mtf_rsi_short3',
     'mtf_rsi_period4', 'mtf_rsi_long4', 'mtf_rsi_short4',
     'mtf_rsi_period5', 'mtf_rsi_long5', 'mtf_rsi_short5',
+    'mtfb_period1', 'mtfb_period2', 'mtfb_period3', 'mtfb_period4', 'mtfb_period5', 'mtfb_period6',
+    'mtfb_daily_long', 'mtfb_daily_short', 'mtfb_prev_up', 'mtfb_cross_up',
+    'mtfb_prev_down', 'mtfb_cross_down', 'mtfb_sl_buffer',
   ]);
   const BOOLS = new Set(['use_st1', 'use_st2', 'use_ema', 'use_rsi_day', 'use_rsi_15', 'use_sl', 'use_target',
-    'mtf_rsi_use1', 'mtf_rsi_use2', 'mtf_rsi_use3', 'mtf_rsi_use4', 'mtf_rsi_use5']);
+    'mtf_rsi_use1', 'mtf_rsi_use2', 'mtf_rsi_use3', 'mtf_rsi_use4', 'mtf_rsi_use5',
+    'mtfb_use1', 'mtfb_use2', 'mtfb_use3', 'mtfb_use4', 'mtfb_use5', 'mtfb_use6']);
   const PRESET_FIELDS = FIELD_IDS.filter((k) =>
     !['start', 'end', 'capital', 'qty', 'slippage'].includes(k));
 
@@ -151,6 +163,10 @@
     for (let i = 1; i <= 5; i++) {
       const on = !!($('mtf_rsi_use' + i) && $('mtf_rsi_use' + i).checked);
       ['mtf_rsi_tf' + i, 'mtf_rsi_period' + i, 'mtf_rsi_long' + i, 'mtf_rsi_short' + i].forEach((f) => { if ($(f)) $(f).disabled = !on; });
+    }
+    for (let i = 1; i <= 6; i++) {
+      const on = !!($('mtfb_use' + i) && $('mtfb_use' + i).checked);
+      ['mtfb_tf' + i, 'mtfb_period' + i].forEach((f) => { if ($(f)) $(f).disabled = !on; });
     }
     const useSlEl = $('use_sl');
     if ($('sl_points')) $('sl_points').disabled = !(useSlEl && useSlEl.checked);
@@ -417,7 +433,7 @@
     if (!total) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
-      td.colSpan = 10; td.className = 'empty';
+      td.colSpan = 13; td.className = 'empty';
       td.textContent = 'No trades were triggered. Try a wider date range or turn off one of the filters.';
       tr.appendChild(td); tbody.appendChild(tr);
       return;
@@ -430,18 +446,22 @@
       const cells = [
         String(k + 1),
         null,
+        t.signal_time || '—',
         t.entry_time,
         fmtPlain(t.entry_price, 2),
         t.exit_time,
         fmtPlain(t.exit_price, 2),
         fmtNum(t.pnl_points, 2),
         fmtMoney(t.pnl_amount),
+        t.max_fav_points === undefined ? '—' : fmtNum(t.max_fav_points, 2),
+        t.max_adv_points === undefined ? '—' : fmtNum(t.max_adv_points, 2),
         String(t.bars_held),
         t.exit_reason === 'end_of_data' ? 'End of data'
           : t.exit_reason === 'stop_loss' ? 'Stop loss'
           : t.exit_reason === 'target' ? 'Target'
           : t.exit_reason === 'supertrend_trail' ? 'ST trail'
           : t.exit_reason === 'atr_trail' ? 'ATR trail'
+          : t.exit_reason === 'signal_exit' ? 'Signal exit'
           : 'Supertrend flip',
       ];
       cells.forEach((val, idx) => {
@@ -451,10 +471,10 @@
           badge.className = 'badge ' + t.side;
           badge.textContent = t.side;
           td.appendChild(badge);
-        } else if (idx === 6 || idx === 7) {
+        } else if (idx === 7 || idx === 8) {
           td.className = 'num ' + cls(t.pnl_amount);
           td.textContent = val;
-        } else if (idx === 3 || idx === 5 || idx === 8) {
+        } else if (idx === 4 || idx === 6 || idx === 9 || idx === 10 || idx === 11) {
           td.className = 'num';
           td.textContent = val;
         } else {
@@ -470,12 +490,15 @@
   function downloadCsv() {
     if (!lastResult || !lastResult.trades || !lastResult.trades.length) return;
     const trades = lastResult.trades;
-    const headers = ['#', 'side', 'entry_time', 'entry_price', 'exit_time', 'exit_price', 'pnl_points', 'pnl_amount', 'lot_size', 'bars_held', 'exit_reason'];
+    const headers = ['#', 'side', 'signal_time', 'entry_time', 'entry_price', 'exit_time', 'exit_price', 'pnl_points', 'pnl_amount', 'max_fav_points', 'max_adv_points', 'lot_size', 'bars_held', 'exit_reason'];
     const rows = [headers.join(',')];
     trades.forEach((t, i) => {
       rows.push([
-        i + 1, t.side, '"' + t.entry_time + '"', t.entry_price,
-        '"' + t.exit_time + '"', t.exit_price, t.pnl_points, t.pnl_amount, t.lot_size, t.bars_held, t.exit_reason,
+        i + 1, t.side, '"' + (t.signal_time || '') + '"', '"' + t.entry_time + '"', t.entry_price,
+        '"' + t.exit_time + '"', t.exit_price, t.pnl_points, t.pnl_amount,
+        t.max_fav_points === undefined ? '' : t.max_fav_points,
+        t.max_adv_points === undefined ? '' : t.max_adv_points,
+        t.lot_size, t.bars_held, t.exit_reason,
       ].join(','));
     });
     const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
@@ -524,11 +547,19 @@
     const rsiText = rsiParts.length
       ? ' · RSI ' + params.rsi_period + ' (' + rsiParts.join(', ') + ')'
       : ' · RSI filters off';
-    $('metaLine').textContent =
-      'Tested ' + meta.bars_tested.toLocaleString('en-IN') + ' bars from ' + meta.first_bar +
-      ' to ' + meta.last_bar + ' · Supertrend ' + params.st1_mult + '/' + params.st1_period +
-      ' + ' + params.st2_mult + '/' + params.st2_period +
-      ' · EMA ' + params.ema1 + '/' + params.ema2 + '/' + params.ema3 + rsiText;
+    if (params.strategy === 'mtf_rsi_breakout') {
+      $('metaLine').textContent =
+        'Tested ' + meta.bars_tested.toLocaleString('en-IN') + ' bars from ' + meta.first_bar +
+        ' to ' + meta.last_bar + ' · MTF RSI Breakout · Daily >' + params.mtfb_daily_long +
+        '/<' + params.mtfb_daily_short + ' · Lower TF prev <' + params.mtfb_prev_up +
+        ' & cross >' + params.mtfb_cross_up + ' (short reverse) · SL buffer ' + params.mtfb_sl_buffer + ' pts';
+    } else {
+      $('metaLine').textContent =
+        'Tested ' + meta.bars_tested.toLocaleString('en-IN') + ' bars from ' + meta.first_bar +
+        ' to ' + meta.last_bar + ' · Supertrend ' + params.st1_mult + '/' + params.st1_period +
+        ' + ' + params.st2_mult + '/' + params.st2_period +
+        ' · EMA ' + params.ema1 + '/' + params.ema2 + '/' + params.ema3 + rsiText;
+    }
     $('chartNote').textContent = meta.chart_truncated
       ? 'Chart shows the latest ' + meta.chart_bars.toLocaleString('en-IN') + ' bars of ' + meta.bars_tested.toLocaleString('en-IN') + ' tested bars. Stats use the full range.'
       : 'Candles are ' + (meta.timeframe === '1D' ? 'daily' : tfLabel) + ' bars. Supertrend lines change colour with trend; L/S mark entries, X marks exits.';
@@ -584,6 +615,10 @@
     });
     for (let i = 1; i <= 5; i++) {
       const el = $('mtf_rsi_use' + i);
+      if (el) el.addEventListener('change', updateDisabledInputs);
+    }
+    for (let i = 1; i <= 6; i++) {
+      const el = $('mtfb_use' + i);
       if (el) el.addEventListener('change', updateDisabledInputs);
     }
     $('exit_mode').addEventListener('change', updateDisabledInputs);

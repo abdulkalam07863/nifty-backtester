@@ -55,6 +55,7 @@
             <option value="heikin_ashi_adx_rsi">Heikin Ashi + ADX + RSI</option>
             <option value="amberfs">AmberFS (Blue/Red ST)</option>
             <option value="mtf_rsi">Multi-Timeframe RSI</option>
+            <option value="mtf_rsi_breakout">MTF RSI Breakout (6 timeframes)</option>
           </select>
         </label>
         <label>Exit rule
@@ -265,6 +266,148 @@
         </div>
       </section>
 
+      <section class="control-group" id="mtfBreakoutSection">
+        <h3>MTF RSI Breakout filters</h3>
+        <p class="hint">Long: Daily RSI above 60. The selected trade timeframe RSI goes from previous candle below 50 to current candle above 60. Other enabled lower timeframes must have current RSI above 60. Short is the reverse. Entry is a stop order at the signal candle high (long) or low (short), valid for the next candle only. Stop loss is the signal candle low/high plus buffer.</p>
+        <div class="row two">
+          <label>Daily RSI above (long)
+            <input type="number" id="mtfb_daily_long" step="any" min="0" max="100" value="60">
+          </label>
+          <label>Daily RSI below (short)
+            <input type="number" id="mtfb_daily_short" step="any" min="0" max="100" value="40">
+          </label>
+        </div>
+        <div class="row two">
+          <label>Lower TF previous RSI below (long)
+            <input type="number" id="mtfb_prev_up" step="any" min="0" max="100" value="50">
+          </label>
+          <label>Lower TF current RSI above (long)
+            <input type="number" id="mtfb_cross_up" step="any" min="0" max="100" value="60">
+          </label>
+        </div>
+        <div class="row two">
+          <label>Lower TF previous RSI above (short)
+            <input type="number" id="mtfb_prev_down" step="any" min="0" max="100" value="50">
+          </label>
+          <label>Lower TF current RSI below (short)
+            <input type="number" id="mtfb_cross_down" step="any" min="0" max="100" value="40">
+          </label>
+        </div>
+        <div class="row two">
+          <label>SL buffer (points)
+            <input type="number" id="mtfb_sl_buffer" step="any" min="0" max="100000" value="5">
+          </label>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtfb_use1" checked><span>Slot 1: Daily filter</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="mtfb_tf1">
+                <option value="1D" selected>1D (Daily)</option>
+                <option value="240m">4H</option>
+                <option value="60m">1H</option>
+                <option value="30m">30m</option>
+                <option value="15m">15m</option>
+                <option value="5m">5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtfb_period1" step="1" min="2" max="100" value="14">
+            </label>
+          </div>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtfb_use2" checked><span>Slot 2: Lower TF 1</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="mtfb_tf2">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m" selected>4H</option>
+                <option value="60m">1H</option>
+                <option value="30m">30m</option>
+                <option value="15m">15m</option>
+                <option value="5m">5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtfb_period2" step="1" min="2" max="100" value="14">
+            </label>
+          </div>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtfb_use3" checked><span>Slot 3: Lower TF 2</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="mtfb_tf3">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H</option>
+                <option value="60m" selected>1H</option>
+                <option value="30m">30m</option>
+                <option value="15m">15m</option>
+                <option value="5m">5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtfb_period3" step="1" min="2" max="100" value="14">
+            </label>
+          </div>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtfb_use4" checked><span>Slot 4: Lower TF 3</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="mtfb_tf4">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H</option>
+                <option value="60m">1H</option>
+                <option value="30m" selected>30m</option>
+                <option value="15m">15m</option>
+                <option value="5m">5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtfb_period4" step="1" min="2" max="100" value="14">
+            </label>
+          </div>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtfb_use5" checked><span>Slot 5: Lower TF 4</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="mtfb_tf5">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H</option>
+                <option value="60m">1H</option>
+                <option value="30m">30m</option>
+                <option value="15m" selected>15m</option>
+                <option value="5m">5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtfb_period5" step="1" min="2" max="100" value="14">
+            </label>
+          </div>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtfb_use6" checked><span>Slot 6: Lower TF 5</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="mtfb_tf6">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H</option>
+                <option value="60m">1H</option>
+                <option value="30m">30m</option>
+                <option value="15m">15m</option>
+                <option value="5m" selected>5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtfb_period6" step="1" min="2" max="100" value="14">
+            </label>
+          </div>
+        </div>
+      </section>
+
       <section class="control-group">
         <h3>Account</h3>
         <div class="row two">
@@ -380,12 +523,15 @@
           <tr>
             <th>#</th>
             <th>Side</th>
+            <th>Signal time</th>
             <th>Entry time</th>
             <th class="num">Entry</th>
             <th>Exit time</th>
             <th class="num">Exit</th>
             <th class="num">Points</th>
             <th class="num">P&amp;L (₹)</th>
+            <th class="num">Max in favour</th>
+            <th class="num">Max against</th>
             <th class="num">Bars</th>
             <th>Exit reason</th>
           </tr>

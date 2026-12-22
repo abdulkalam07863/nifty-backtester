@@ -43,7 +43,7 @@ def nifty_lot_size(ts) -> int:
 
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
-DATA_PATH = os.path.join(ROOT, 'output', 'nifty_1min_2007_2026.parquet')
+DATA_PATH = os.path.join(ROOT, 'output', 'nifty_1min_2026_11_12.parquet')
 
 TIMEFRAMES = ['1m', '2m', '3m', '5m', '10m', '15m', '30m', '60m', '1D']
 MAX_CHART_BARS = 12000
@@ -51,7 +51,7 @@ MAX_EQUITY_POINTS = 2500
 
 DEFAULTS = {
     'timeframe': '15m',
-    'start': '2025-07-01',
+    'start': '2026-11-02',
     'end': '2026-12-18',
     'strategy': 'supertrend',     # supertrend | triple_ema | heikin_ashi_adx_rsi
     'direction': 'both',          # both | long | short
@@ -73,6 +73,56 @@ DEFAULTS = {
     'use_ema': True,
     'use_rsi_day': True,
     'use_rsi_15': True,
+    'mtf_rsi_tf1': '1D',
+    'mtf_rsi_period1': 14,
+    'mtf_rsi_long1': 50.0,
+    'mtf_rsi_short1': 50.0,
+    'mtf_rsi_use1': True,
+    'mtf_rsi_tf2': '240m',
+    'mtf_rsi_period2': 14,
+    'mtf_rsi_long2': 50.0,
+    'mtf_rsi_short2': 50.0,
+    'mtf_rsi_use2': True,
+    'mtf_rsi_tf3': '30m',
+    'mtf_rsi_period3': 14,
+    'mtf_rsi_long3': 50.0,
+    'mtf_rsi_short3': 50.0,
+    'mtf_rsi_use3': True,
+    'mtf_rsi_tf4': '15m',
+    'mtf_rsi_period4': 14,
+    'mtf_rsi_long4': 50.0,
+    'mtf_rsi_short4': 50.0,
+    'mtf_rsi_use4': True,
+    'mtf_rsi_tf5': '5m',
+    'mtf_rsi_period5': 14,
+    'mtf_rsi_long5': 50.0,
+    'mtf_rsi_short5': 50.0,
+    'mtf_rsi_use5': True,
+    'mtfb_tf1': '1D',
+    'mtfb_period1': 14,
+    'mtfb_use1': True,
+    'mtfb_tf2': '240m',
+    'mtfb_period2': 14,
+    'mtfb_use2': True,
+    'mtfb_tf3': '60m',
+    'mtfb_period3': 14,
+    'mtfb_use3': True,
+    'mtfb_tf4': '30m',
+    'mtfb_period4': 14,
+    'mtfb_use4': True,
+    'mtfb_tf5': '15m',
+    'mtfb_period5': 14,
+    'mtfb_use5': True,
+    'mtfb_tf6': '5m',
+    'mtfb_period6': 14,
+    'mtfb_use6': True,
+    'mtfb_daily_long': 60.0,
+    'mtfb_daily_short': 40.0,
+    'mtfb_prev_up': 50.0,
+    'mtfb_cross_up': 60.0,
+    'mtfb_prev_down': 50.0,
+    'mtfb_cross_down': 40.0,
+    'mtfb_sl_buffer': 5.0,
     'capital': 100000.0,
     'qty': 1.0,
     'slippage': 0.0,
@@ -354,12 +404,30 @@ class BacktestEngine:
         m = m.sort_index()
         return m['rsi'].to_numpy(dtype='float64')
 
+    def map_rsi_prev(self, bars: pd.DataFrame, source_tf: str, period: int):
+        av = self.get_rsi_available(source_tf, period)
+        avail = av['avail'].to_numpy()
+        vals = av['rsi'].to_numpy(dtype='float64')
+        sig = bars['close_time'].to_numpy()
+        idx = np.searchsorted(avail, sig, side='right') - 1
+        cur = np.full(len(sig), np.nan, dtype='float64')
+        prev = np.full(len(sig), np.nan, dtype='float64')
+        ok = idx >= 0
+        cur[ok] = vals[idx[ok]]
+        ok2 = idx >= 1
+        prev[ok2] = vals[idx[ok2] - 1]
+        return cur, prev
+
     # ------------------------------------------------------------ backtest
     def run(self, p: dict) -> dict:
         if p.get('strategy') == 'heikin_ashi_adx_rsi':
             return self._run_heikin_ashi(p)
         if p.get('strategy') == 'amberfs':
             return self._run_amberfs(p)
+        if p.get('strategy') == 'mtf_rsi':
+            return self._run_mtf_rsi(p)
+        if p.get('strategy') == 'mtf_rsi_breakout':
+            return self._run_mtf_rsi_breakout(p)
         tf = p['timeframe']
         start_c = pd.Timestamp(p['start']).strftime('%Y%m%d')
         end_c = pd.Timestamp(p['end']).strftime('%Y%m%d')
@@ -1374,6 +1442,729 @@ class BacktestEngine:
         }
         return {'meta': meta, 'stats': stats, 'chart': chart, 'equity': equity_curve, 'trades': public_trades}
 
+    def _norm_mtf_tf(self, s) -> str:
+        s = str(s).strip().lower()
+        if s in ('1d', 'daily', 'd', 'day'):
+            return '1D'
+        if s.endswith('h'):
+            try:
+                return str(int(s[:-1]) * 60) + 'm'
+            except ValueError:
+                pass
+        if s.endswith('m'):
+            try:
+                int(s[:-1])
+                return s
+            except ValueError:
+                pass
+        if s in ('4h', '4hr', '240m', '240'):
+            return '240m'
+        return str(s)
+
+    def _run_mtf_rsi(self, p: dict) -> dict:
+        tf = p['timeframe']
+        start_c = pd.Timestamp(p['start']).strftime('%Y%m%d')
+        end_c = pd.Timestamp(p['end']).strftime('%Y%m%d')
+
+        full = self.get_bars(tf).sort_values('timestamp').reset_index(drop=True)
+
+        # Build slots
+        slots = []
+        for i in range(1, 6):
+            use = bool(p.get(f'mtf_rsi_use{i}', True))
+            src = self._norm_mtf_tf(p.get(f'mtf_rsi_tf{i}', '1D'))
+            period = int(p.get(f'mtf_rsi_period{i}', 14))
+            long_thr = float(p.get(f'mtf_rsi_long{i}', 50.0))
+            short_thr = float(p.get(f'mtf_rsi_short{i}', 50.0))
+            slots.append({'idx': i, 'use': use, 'src': src, 'period': period,
+                          'long': long_thr, 'short': short_thr})
+
+        # Map RSI for each enabled slot to the trade bars
+        slot_rsi_arrays = []  # aligned with full
+        for slot in slots:
+            if slot['use']:
+                rsi_arr = self.map_rsi(full, slot['src'], slot['period'])
+                slot_rsi_arrays.append((slot, rsi_arr))
+            else:
+                slot_rsi_arrays.append((slot, None))
+
+        # long_ok / short_ok on full history
+        nfull = len(full)
+        long_ok_full = np.ones(nfull, dtype=bool)
+        short_ok_full = np.ones(nfull, dtype=bool)
+        for slot, rsi_arr in slot_rsi_arrays:
+            if not slot['use']:
+                continue
+            r = rsi_arr
+            long_ok_full &= np.isfinite(r) & (r > slot['long'])
+            short_ok_full &= np.isfinite(r) & (r < slot['short'])
+
+        # map to selected range
+        dates_all = full['date'].to_numpy()
+        ts_all = full['timestamp'].to_numpy()
+        o_all = full['open'].to_numpy(dtype='float64')
+        h_all = full['high'].to_numpy(dtype='float64')
+        l_all = full['low'].to_numpy(dtype='float64')
+        c_all = full['close'].to_numpy(dtype='float64')
+
+        mask = ((dates_all >= start_c) & (dates_all <= end_c))
+        idx = np.flatnonzero(mask)
+        if len(idx) == 0:
+            raise ValueError('No bars in the selected date range.')
+
+        ts = ts_all[idx]
+        o = o_all[idx]
+        h = h_all[idx]
+        l = l_all[idx]
+        c = c_all[idx]
+        dates = dates_all[idx]
+        long_ok = long_ok_full[idx]
+        short_ok = short_ok_full[idx]
+
+        # direction filter
+        direction = p['direction']
+        allow_long = direction in ('both', 'long')
+        allow_short = direction in ('both', 'short')
+        if not allow_long:
+            long_ok = np.zeros(len(idx), dtype=bool)
+        if not allow_short:
+            short_ok = np.zeros(len(idx), dtype=bool)
+
+        # RSI arrays for chart (first and last enabled slots)
+        enabled_slots = [(s, a) for (s, a) in slot_rsi_arrays if s['use']]
+        rsi_chart_a = enabled_slots[0][1][idx] if enabled_slots else np.full(len(idx), np.nan)
+        rsi_chart_b = enabled_slots[-1][1][idx] if len(enabled_slots) > 1 else (enabled_slots[0][1][idx] if enabled_slots else np.full(len(idx), np.nan))
+
+        n = len(idx)
+        capital = float(p['capital'])
+        qty_lots = float(p['qty'])
+        slip = float(p['slippage'])
+        equity = np.empty(n, dtype='float64')
+        pos_arr = np.zeros(n, dtype=np.int8)
+        time_fmt = '%Y-%m-%d' if tf == '1D' else '%Y-%m-%d %H:%M'
+
+        pos = 0
+        entry_price = 0.0
+        entry_idx = -1
+        entry_ts = None
+        entry_lot_size = 0
+        sl_price = 0.0
+        target_price = 0.0
+        pending_entry = 0
+        pending_exit = False
+        realized = 0.0
+        trades = []
+
+        def add_trade(exit_idx, exit_ts, exit_price, reason):
+            nonlocal realized
+            lot_size = entry_lot_size or nifty_lot_size(entry_ts)
+            pnl_pts = (exit_price - entry_price) * pos
+            pnl_amt = pnl_pts * qty_lots * lot_size
+            realized += pnl_amt
+            trades.append({
+                'side': 'long' if pos == 1 else 'short',
+                'entry_time': pd.Timestamp(entry_ts).strftime(time_fmt),
+                'entry_price': round(float(entry_price), 2),
+                'exit_time': pd.Timestamp(exit_ts).strftime(time_fmt),
+                'exit_price': round(float(exit_price), 2),
+                'pnl_points': round(float(pnl_pts), 2),
+                'pnl_amount': round(float(pnl_amt), 2),
+                'lot_size': int(lot_size),
+                'bars_held': int(exit_idx - entry_idx),
+                'exit_reason': reason,
+                'entry_idx': int(entry_idx),
+                'exit_idx': int(exit_idx),
+            })
+
+        use_sl = bool(p.get('use_sl', False))
+        use_target = bool(p.get('use_target', False))
+        sl_points = float(p.get('sl_points', 50.0))
+        target_points = float(p.get('target_points', 100.0))
+
+        for i in range(n):
+            if pending_exit and pos != 0:
+                exit_px = o[i] - slip if pos == 1 else o[i] + slip
+                add_trade(i, ts[i], exit_px, 'signal_exit')
+                pos = 0
+                entry_lot_size = 0
+                sl_price = 0.0
+                target_price = 0.0
+                pending_exit = False
+            if pending_entry != 0 and pos == 0:
+                pos = int(pending_entry)
+                entry_price = o[i] + slip if pos == 1 else o[i] - slip
+                entry_idx = i
+                entry_ts = ts[i]
+                entry_lot_size = nifty_lot_size(ts[i])
+                if use_sl:
+                    sl_price = (entry_price - sl_points) if pos == 1 else (entry_price + sl_points)
+                if use_target:
+                    target_price = (entry_price + target_points) if pos == 1 else (entry_price - target_points)
+                pending_entry = 0
+
+            # immediate exits
+            if pos != 0:
+                long = pos == 1
+                exit_px = None
+                reason = None
+                if use_sl and sl_price:
+                    if long and l[i] <= sl_price:
+                        exit_px = sl_price; reason = 'stop_loss'
+                    elif (not long) and h[i] >= sl_price:
+                        exit_px = sl_price; reason = 'stop_loss'
+                if exit_px is None and use_target and target_price:
+                    if long and h[i] >= target_price:
+                        exit_px = target_price; reason = 'target'
+                    elif (not long) and l[i] <= target_price:
+                        exit_px = target_price; reason = 'target'
+                if exit_px is not None:
+                    add_trade(i, ts[i], exit_px, reason)
+                    pos = 0
+                    entry_lot_size = 0
+                    sl_price = 0.0
+                    target_price = 0.0
+
+            pos_arr[i] = pos
+            unreal = pos * (c[i] - entry_price) * qty_lots * entry_lot_size if pos != 0 else 0.0
+            equity[i] = capital + realized + unreal
+
+            if i == n - 1:
+                break
+
+            # evaluate signals at close for next bar
+            if pos != 0:
+                if pos == 1:
+                    if short_ok[i]:
+                        pending_exit = True
+                        pending_entry = -1
+                    elif not bool(long_ok[i]):
+                        pending_exit = True
+                else:
+                    if long_ok[i]:
+                        pending_exit = True
+                        pending_entry = 1
+                    elif not bool(short_ok[i]):
+                        pending_exit = True
+            else:
+                if bool(long_ok[i]):
+                    pending_entry = 1
+                elif bool(short_ok[i]):
+                    pending_entry = -1
+
+        if pos != 0:
+            exit_px = c[-1] - slip if pos == 1 else c[-1] + slip
+            add_trade(n - 1, ts[-1], exit_px, 'end_of_data')
+            pos = 0
+            entry_lot_size = 0
+            equity[-1] = capital + realized
+
+        # stats (reuse standard)
+        final_equity = float(equity[-1])
+        total_pnl = final_equity - capital
+        total_return_pct = total_pnl / capital * 100.0 if capital else 0.0
+        days = (pd.Timestamp(ts[-1]) - pd.Timestamp(ts[0])).total_seconds() / 86400.0
+        years = days / 365.25
+        if years > 0 and final_equity > 0 and capital > 0:
+            cagr_pct = ((final_equity / capital) ** (1.0 / years) - 1.0) * 100.0
+        else:
+            cagr_pct = 0.0
+        peak = np.maximum.accumulate(equity)
+        dd = (equity - peak) / peak
+        max_dd_pct = float(dd.min() * 100.0) if n else 0.0
+        exposure_pct = float(np.mean(pos_arr != 0) * 100.0) if n else 0.0
+        buy_hold_pct = float((c[-1] / c[0] - 1.0) * 100.0) if n and c[0] else 0.0
+
+        amts = np.array([t['pnl_amount'] for t in trades], dtype='float64') if trades else np.array([], dtype='float64')
+        pts = np.array([t['pnl_points'] for t in trades], dtype='float64') if trades else np.array([], dtype='float64')
+        n_trades = len(trades)
+        wins = amts[amts > 0]
+        losses = amts[amts < 0]
+        gross_profit = float(wins.sum()) if len(wins) else 0.0
+        gross_loss = float(losses.sum()) if len(losses) else 0.0
+        win_rate = (len(wins) / n_trades * 100.0) if n_trades else 0.0
+        profit_factor = (gross_profit / abs(gross_loss)) if gross_loss < 0 else None
+        avg_trade = float(amts.mean()) if n_trades else 0.0
+        avg_win = float(wins.mean()) if len(wins) else 0.0
+        avg_loss = float(losses.mean()) if len(losses) else 0.0
+        max_consec_loss = 0
+        cur = 0
+        for a in amts:
+            if a < 0:
+                cur += 1
+                max_consec_loss = max(max_consec_loss, cur)
+            else:
+                cur = 0
+        total_points = float(pts.sum()) if n_trades else 0.0
+
+        stats = {
+            'net_pnl': round(total_pnl, 2),
+            'total_points': round(total_points, 2),
+            'return_pct': round(total_return_pct, 2),
+            'cagr_pct': round(cagr_pct, 2),
+            'max_drawdown_pct': round(max_dd_pct, 2),
+            'trades': n_trades,
+            'win_rate': round(win_rate, 2),
+            'wins': int(len(wins)),
+            'losses': int(len(losses)),
+            'profit_factor': (round(profit_factor, 3) if profit_factor is not None else None),
+            'avg_trade': round(avg_trade, 2),
+            'avg_win': round(avg_win, 2),
+            'avg_loss': round(avg_loss, 2),
+            'max_consec_losses': int(max_consec_loss),
+            'exposure_pct': round(exposure_pct, 2),
+            'buy_hold_pct': round(buy_hold_pct, 2),
+            'final_equity': round(final_equity, 2),
+            'capital': capital,
+            'bars_tested': int(n),
+            'years': round(years, 2),
+        }
+
+        # chart
+        chart_start = max(0, n - MAX_CHART_BARS)
+        wall = (full['timestamp'].to_numpy()[idx].astype('datetime64[s]').astype('int64'))
+        cidx = np.arange(chart_start, n)
+        cutoff_time = int(wall[chart_start])
+
+        def pt(i):
+            return int(wall[i])
+
+        c_open = np.round(o[cidx], 2)
+        c_high = np.round(h[cidx], 2)
+        c_low = np.round(l[cidx], 2)
+        c_close = np.round(c[cidx], 2)
+        chart = {
+            'bars': [[pt(int(i)), float(c_open[k]), float(c_high[k]), float(c_low[k]), float(c_close[k])]
+                     for k, i in enumerate(cidx)],
+            'ema1': [], 'ema2': [], 'ema3': [],
+            'st_fast_up': [], 'st_fast_down': [],
+            'st_slow_up': [], 'st_slow_down': [],
+            'rsi_day': [[pt(int(i)), round(float(rsi_chart_a[i]), 2)] for i in cidx if np.isfinite(rsi_chart_a[i])],
+            'rsi_15': [[pt(int(i)), round(float(rsi_chart_b[i]), 2)] for i in cidx if np.isfinite(rsi_chart_b[i])],
+            'chart_start_time': cutoff_time,
+            'chart_bars': int(len(cidx)),
+            'total_bars': int(n),
+            'truncated': bool(chart_start > 0),
+        }
+
+        markers = []
+        for t in trades:
+            ei = t['entry_idx']
+            xi = t['exit_idx']
+            if ei >= chart_start:
+                markers.append({
+                    'time': pt(ei), 'position': 'belowBar' if t['side'] == 'long' else 'aboveBar',
+                    'color': '#26a69a' if t['side'] == 'long' else '#ef5350',
+                    'shape': 'arrowUp' if t['side'] == 'long' else 'arrowDown',
+                    'text': 'L' if t['side'] == 'long' else 'S',
+                })
+            if xi >= chart_start:
+                markers.append({
+                    'time': pt(xi),
+                    'position': 'aboveBar' if t['side'] == 'long' else 'belowBar',
+                    'color': '#8b949e', 'shape': 'circle', 'text': 'X',
+                })
+        markers.sort(key=lambda m: (m['time'], 0 if m['text'] in ('L', 'S') else 1))
+        chart['markers'] = markers
+
+        if n > MAX_EQUITY_POINTS:
+            eq_idx = np.unique(np.linspace(0, n - 1, MAX_EQUITY_POINTS).round().astype(int))
+        else:
+            eq_idx = np.arange(n)
+        equity_curve = [[pt(int(i)), round(float(equity[i]), 2)] for i in eq_idx]
+
+        public_trades = []
+        for t in trades:
+            public_trades.append({
+                'side': t['side'],
+                'entry_time': t['entry_time'],
+                'entry_price': t['entry_price'],
+                'exit_time': t['exit_time'],
+                'exit_price': t['exit_price'],
+                'pnl_points': t['pnl_points'],
+                'pnl_amount': t['pnl_amount'],
+                'lot_size': t['lot_size'],
+                'bars_held': t['bars_held'],
+                'exit_reason': t['exit_reason'],
+            })
+
+        meta = {
+            'timeframe': tf,
+            'from': p['start'],
+            'to': p['end'],
+            'bars_tested': int(n),
+            'chart_bars': int(len(cidx)),
+            'chart_truncated': bool(chart_start > 0),
+            'first_bar': pd.Timestamp(ts[0]).strftime(time_fmt),
+            'last_bar': pd.Timestamp(ts[-1]).strftime(time_fmt),
+            'params': {k: p[k] for k in DEFAULTS},
+        }
+        return {
+            'meta': meta,
+            'stats': stats,
+            'chart': chart,
+            'equity': equity_curve,
+            'trades': public_trades,
+        }
+
+    def _run_mtf_rsi_breakout(self, p: dict) -> dict:
+        tf = p['timeframe']
+        start_c = pd.Timestamp(p['start']).strftime('%Y%m%d')
+        end_c = pd.Timestamp(p['end']).strftime('%Y%m%d')
+        full = self.get_bars(tf).sort_values('timestamp').reset_index(drop=True)
+
+        slots = []
+        for i in range(1, 7):
+            slots.append({
+                'use': bool(p.get(f'mtfb_use{i}', True)),
+                'src': self._norm_mtf_tf(p.get(f'mtfb_tf{i}', '1D')),
+                'period': int(p.get(f'mtfb_period{i}', 14)),
+            })
+        slot_rsi = []
+        for slot in slots:
+            if slot['use']:
+                cur, prev = self.map_rsi_prev(full, slot['src'], slot['period'])
+                slot_rsi.append({'slot': slot, 'cur': cur, 'prev': prev})
+            else:
+                slot_rsi.append({'slot': slot, 'cur': None, 'prev': None})
+
+        daily = slot_rsi[0]
+        lowers = [x for x in slot_rsi[1:] if x['slot']['use']]
+        trigger_idx = next((k for k, x in enumerate(lowers) if x['slot']['src'] == tf), 0)
+        nfull = len(full)
+        cond_long_full = np.zeros(nfull, dtype=bool)
+        cond_short_full = np.zeros(nfull, dtype=bool)
+        d_long = float(p.get('mtfb_daily_long', 60.0))
+        d_short = float(p.get('mtfb_daily_short', 40.0))
+        prev_up = float(p.get('mtfb_prev_up', 50.0))
+        cross_up = float(p.get('mtfb_cross_up', 60.0))
+        prev_down = float(p.get('mtfb_prev_down', 50.0))
+        cross_down = float(p.get('mtfb_cross_down', 40.0))
+        for i in range(nfull):
+            l_ok = True
+            s_ok = True
+            if daily['slot']['use']:
+                d = daily['cur'][i]
+                l_ok = bool(np.isfinite(d) and d > d_long)
+                s_ok = bool(np.isfinite(d) and d < d_short)
+            for k, x in enumerate(lowers):
+                cv = x['cur'][i]
+                pv = x['prev'][i]
+                finite = bool(np.isfinite(cv) and np.isfinite(pv))
+                is_trigger = (k == trigger_idx)
+                if l_ok:
+                    if is_trigger:
+                        if not (finite and pv < prev_up and cv > cross_up):
+                            l_ok = False
+                    elif not (np.isfinite(cv) and cv > cross_up):
+                        l_ok = False
+                if s_ok:
+                    if is_trigger:
+                        if not (finite and pv > prev_down and cv < cross_down):
+                            s_ok = False
+                    elif not (np.isfinite(cv) and cv < cross_down):
+                        s_ok = False
+                if not l_ok and not s_ok:
+                    break
+            cond_long_full[i] = l_ok
+            cond_short_full[i] = s_ok
+
+        dates_all = full['date'].to_numpy()
+        ts_all = full['timestamp'].to_numpy()
+        o_all = full['open'].to_numpy(dtype='float64')
+        h_all = full['high'].to_numpy(dtype='float64')
+        l_all = full['low'].to_numpy(dtype='float64')
+        c_all = full['close'].to_numpy(dtype='float64')
+        mask = (dates_all >= start_c) & (dates_all <= end_c)
+        idx = np.flatnonzero(mask)
+        if len(idx) == 0:
+            raise ValueError('No bars in the selected date range.')
+        n = len(idx)
+        ts = ts_all[idx]
+        o = o_all[idx]
+        h = h_all[idx]
+        l = l_all[idx]
+        c = c_all[idx]
+        time_fmt = '%Y-%m-%d' if tf == '1D' else '%Y-%m-%d %H:%M'
+
+        direction = p.get('direction', 'both')
+        allow_long = direction in ('both', 'long')
+        allow_short = direction in ('both', 'short')
+
+        enabled_slots = [x for x in slot_rsi if x['slot']['use']]
+        if enabled_slots:
+            rsi_chart_a = enabled_slots[0]['cur'][idx]
+            rsi_chart_b = enabled_slots[-1]['cur'][idx] if len(enabled_slots) > 1 else enabled_slots[0]['cur'][idx]
+        else:
+            rsi_chart_a = np.full(n, np.nan)
+            rsi_chart_b = np.full(n, np.nan)
+
+        capital = float(p['capital'])
+        qty_lots = float(p['qty'])
+        slip = float(p['slippage'])
+        use_target = bool(p.get('use_target', False))
+        target_points = float(p.get('target_points', 100.0))
+        buffer = float(p.get('mtfb_sl_buffer', 5.0))
+
+        equity = np.empty(n, dtype='float64')
+        trades = []
+        pos = 0
+        entry_price = 0.0
+        entry_idx = -1
+        entry_ts = None
+        entry_lot_size = 0
+        sl_price = 0.0
+        target_price = 0.0
+        max_fav = 0.0
+        max_adv = 0.0
+        signal_ts = None
+        pending = None
+        realized = 0.0
+        in_market = 0
+
+        def add_trade(exit_idx, exit_ts, exit_price, reason):
+            nonlocal realized
+            lot_size = entry_lot_size or nifty_lot_size(entry_ts)
+            pnl_pts = (exit_price - entry_price) * pos
+            pnl_amt = pnl_pts * qty_lots * lot_size
+            realized += pnl_amt
+            trades.append({
+                'side': 'long' if pos == 1 else 'short',
+                'signal_time': pd.Timestamp(signal_ts).strftime(time_fmt),
+                'entry_time': pd.Timestamp(entry_ts).strftime(time_fmt),
+                'entry_price': round(float(entry_price), 2),
+                'exit_time': pd.Timestamp(exit_ts).strftime(time_fmt),
+                'exit_price': round(float(exit_price), 2),
+                'pnl_points': round(float(pnl_pts), 2),
+                'pnl_amount': round(float(pnl_amt), 2),
+                'max_fav_points': round(float(max_fav), 2),
+                'max_adv_points': round(float(max_adv), 2),
+                'lot_size': int(lot_size),
+                'bars_held': int(exit_idx - entry_idx),
+                'exit_reason': reason,
+                'entry_idx': int(entry_idx),
+                'exit_idx': int(exit_idx),
+            })
+
+        for i in range(n):
+            if pending is not None and pos == 0:
+                side = pending['side']
+                fill_px = None
+                if side == 1 and h[i] > pending['level']:
+                    fill_px = (o[i] if o[i] > pending['level'] else pending['level']) + slip
+                elif side == -1 and l[i] < pending['level']:
+                    fill_px = (o[i] if o[i] < pending['level'] else pending['level']) - slip
+                if fill_px is not None:
+                    pos = side
+                    entry_price = float(fill_px)
+                    entry_idx = i
+                    entry_ts = ts[i]
+                    entry_lot_size = nifty_lot_size(ts[i])
+                    sl_price = float(pending['stop'])
+                    target_price = (entry_price + target_points) if pos == 1 else (entry_price - target_points)
+                    max_fav = 0.0
+                    max_adv = 0.0
+                    signal_ts = pending['signal_ts']
+                pending = None
+
+            if pos != 0:
+                long = pos == 1
+                fav = (h[i] - entry_price) if long else (entry_price - l[i])
+                adv = (entry_price - l[i]) if long else (h[i] - entry_price)
+                if fav > max_fav:
+                    max_fav = float(fav)
+                if adv > max_adv:
+                    max_adv = float(adv)
+                exit_px = None
+                reason = None
+                if long and l[i] <= sl_price:
+                    exit_px = sl_price; reason = 'stop_loss'
+                elif (not long) and h[i] >= sl_price:
+                    exit_px = sl_price; reason = 'stop_loss'
+                if exit_px is None and use_target and target_price:
+                    if long and h[i] >= target_price:
+                        exit_px = target_price; reason = 'target'
+                    elif (not long) and l[i] <= target_price:
+                        exit_px = target_price; reason = 'target'
+                if exit_px is not None:
+                    add_trade(i, ts[i], exit_px, reason)
+                    pos = 0
+                    entry_lot_size = 0
+                    sl_price = 0.0
+                    target_price = 0.0
+
+            if pos != 0:
+                in_market += 1
+            unreal = pos * (c[i] - entry_price) * qty_lots * entry_lot_size if (pos != 0 and entry_lot_size) else 0.0
+            equity[i] = capital + realized + unreal
+
+            if i == n - 1:
+                break
+
+            if pos == 0 and pending is None:
+                gi = int(idx[i])
+                is_long = allow_long and bool(cond_long_full[gi]) and (gi == 0 or not bool(cond_long_full[gi - 1]))
+                is_short = allow_short and bool(cond_short_full[gi]) and (gi == 0 or not bool(cond_short_full[gi - 1]))
+                if is_long:
+                    pending = {'side': 1, 'level': float(h[i]), 'stop': float(l[i]) - buffer, 'signal_ts': ts[i]}
+                elif is_short:
+                    pending = {'side': -1, 'level': float(l[i]), 'stop': float(h[i]) + buffer, 'signal_ts': ts[i]}
+
+        if pos != 0:
+            exit_px = c[-1] - slip if pos == 1 else c[-1] + slip
+            add_trade(n - 1, ts[-1], exit_px, 'end_of_data')
+            pos = 0
+            entry_lot_size = 0
+            equity[-1] = capital + realized
+
+        final_equity = float(equity[-1])
+        total_pnl = final_equity - capital
+        total_return_pct = total_pnl / capital * 100.0 if capital else 0.0
+        days = (pd.Timestamp(ts[-1]) - pd.Timestamp(ts[0])).total_seconds() / 86400.0
+        years = days / 365.25
+        if years > 0 and final_equity > 0 and capital > 0:
+            cagr_pct = ((final_equity / capital) ** (1.0 / years) - 1.0) * 100.0
+        else:
+            cagr_pct = 0.0
+        peak = np.maximum.accumulate(equity)
+        dd = (equity - peak) / peak
+        max_dd_pct = float(dd.min() * 100.0) if n else 0.0
+        exposure_pct = float(in_market / n * 100.0) if n else 0.0
+        buy_hold_pct = float((c[-1] / c[0] - 1.0) * 100.0) if n and c[0] else 0.0
+
+        amts = np.array([t['pnl_amount'] for t in trades], dtype='float64')
+        pts = np.array([t['pnl_points'] for t in trades], dtype='float64')
+        n_trades = len(trades)
+        wins = amts[amts > 0]
+        losses = amts[amts < 0]
+        gross_profit = float(wins.sum())
+        gross_loss = float(losses.sum())
+        win_rate = (len(wins) / n_trades * 100.0) if n_trades else 0.0
+        profit_factor = (gross_profit / abs(gross_loss)) if gross_loss < 0 else None
+        avg_trade = float(amts.mean()) if n_trades else 0.0
+        avg_win = float(wins.mean()) if len(wins) else 0.0
+        avg_loss = float(losses.mean()) if len(losses) else 0.0
+        max_consec_loss = 0
+        cur = 0
+        for a in amts:
+            if a < 0:
+                cur += 1
+                max_consec_loss = max(max_consec_loss, cur)
+            else:
+                cur = 0
+        total_points = float(pts.sum()) if n_trades else 0.0
+
+        stats = {
+            'net_pnl': round(total_pnl, 2),
+            'total_points': round(total_points, 2),
+            'return_pct': round(total_return_pct, 2),
+            'cagr_pct': round(cagr_pct, 2),
+            'max_drawdown_pct': round(max_dd_pct, 2),
+            'trades': n_trades,
+            'win_rate': round(win_rate, 2),
+            'wins': int(len(wins)),
+            'losses': int(len(losses)),
+            'profit_factor': (round(profit_factor, 3) if profit_factor is not None else None),
+            'avg_trade': round(avg_trade, 2),
+            'avg_win': round(avg_win, 2),
+            'avg_loss': round(avg_loss, 2),
+            'max_consec_losses': int(max_consec_loss),
+            'exposure_pct': round(exposure_pct, 2),
+            'buy_hold_pct': round(buy_hold_pct, 2),
+            'final_equity': round(final_equity, 2),
+            'capital': capital,
+            'bars_tested': int(n),
+            'years': round(years, 2),
+        }
+
+        chart_start = max(0, n - MAX_CHART_BARS)
+        wall = full['timestamp'].to_numpy()[idx].astype('datetime64[s]').astype('int64')
+        cidx = np.arange(chart_start, n)
+        cutoff_time = int(wall[chart_start])
+
+        def pt(i):
+            return int(wall[i])
+
+        c_open = np.round(o[cidx], 2)
+        c_high = np.round(h[cidx], 2)
+        c_low = np.round(l[cidx], 2)
+        c_close = np.round(c[cidx], 2)
+        chart = {
+            'bars': [[pt(int(i)), float(c_open[k]), float(c_high[k]), float(c_low[k]), float(c_close[k])]
+                     for k, i in enumerate(cidx)],
+            'ema1': [], 'ema2': [], 'ema3': [],
+            'st_fast_up': [], 'st_fast_down': [],
+            'st_slow_up': [], 'st_slow_down': [],
+            'rsi_day': [[pt(int(i)), round(float(rsi_chart_a[i]), 2)] for i in cidx if np.isfinite(rsi_chart_a[i])],
+            'rsi_15': [[pt(int(i)), round(float(rsi_chart_b[i]), 2)] for i in cidx if np.isfinite(rsi_chart_b[i])],
+            'chart_start_time': cutoff_time,
+            'chart_bars': int(len(cidx)),
+            'total_bars': int(n),
+            'truncated': bool(chart_start > 0),
+        }
+
+        markers = []
+        for t in trades:
+            ei = t['entry_idx']
+            xi = t['exit_idx']
+            if ei >= chart_start:
+                markers.append({
+                    'time': pt(ei), 'position': 'belowBar' if t['side'] == 'long' else 'aboveBar',
+                    'color': '#26a69a' if t['side'] == 'long' else '#ef5350',
+                    'shape': 'arrowUp' if t['side'] == 'long' else 'arrowDown',
+                    'text': 'L' if t['side'] == 'long' else 'S',
+                })
+            if xi >= chart_start:
+                markers.append({
+                    'time': pt(xi),
+                    'position': 'aboveBar' if t['side'] == 'long' else 'belowBar',
+                    'color': '#8b949e', 'shape': 'circle', 'text': 'X',
+                })
+        markers.sort(key=lambda m: (m['time'], 0 if m['text'] in ('L', 'S') else 1))
+        chart['markers'] = markers
+
+        if n > MAX_EQUITY_POINTS:
+            eq_idx = np.unique(np.linspace(0, n - 1, MAX_EQUITY_POINTS).round().astype(int))
+        else:
+            eq_idx = np.arange(n)
+        equity_curve = [[pt(int(i)), round(float(equity[i]), 2)] for i in eq_idx]
+
+        public_trades = []
+        for t in trades:
+            public_trades.append({
+                'side': t['side'],
+                'signal_time': t['signal_time'],
+                'entry_time': t['entry_time'],
+                'entry_price': t['entry_price'],
+                'exit_time': t['exit_time'],
+                'exit_price': t['exit_price'],
+                'pnl_points': t['pnl_points'],
+                'pnl_amount': t['pnl_amount'],
+                'max_fav_points': t['max_fav_points'],
+                'max_adv_points': t['max_adv_points'],
+                'lot_size': t['lot_size'],
+                'bars_held': t['bars_held'],
+                'exit_reason': t['exit_reason'],
+            })
+
+        meta = {
+            'timeframe': tf,
+            'from': p['start'],
+            'to': p['end'],
+            'bars_tested': int(n),
+            'chart_bars': int(len(cidx)),
+            'chart_truncated': bool(chart_start > 0),
+            'first_bar': pd.Timestamp(ts[0]).strftime(time_fmt),
+            'last_bar': pd.Timestamp(ts[-1]).strftime(time_fmt),
+            'params': {k: p.get(k, DEFAULTS[k]) for k in DEFAULTS},
+        }
+        return {
+            'meta': meta,
+            'stats': stats,
+            'chart': chart,
+            'equity': equity_curve,
+            'trades': public_trades,
+        }
+
     def _finalize_ha(self, p, ts, o, h, l, c, n, tf, trades, equity, pos_arr, ha_c, wma, rsi):
         # stats
         final_equity = float(equity[-1])
@@ -1542,8 +2333,8 @@ def validate_params(raw: dict, engine: BacktestEngine) -> dict:
         raise ValueError('Start date must be on or before end date')
     p['start'] = s.strftime('%Y-%m-%d')
     p['end'] = e.strftime('%Y-%m-%d')
-    if p['strategy'] not in ('supertrend', 'triple_ema', 'heikin_ashi_adx_rsi', 'amberfs'):
-        raise ValueError('Strategy must be supertrend, triple_ema, heikin_ashi_adx_rsi or amberfs')
+    if p['strategy'] not in ('supertrend', 'triple_ema', 'heikin_ashi_adx_rsi', 'amberfs', 'mtf_rsi', 'mtf_rsi_breakout'):
+        raise ValueError('Strategy must be supertrend, triple_ema, heikin_ashi_adx_rsi, amberfs, mtf_rsi or mtf_rsi_breakout')
     if p['direction'] not in ('both', 'long', 'short'):
         raise ValueError('Direction must be both, long or short')
     if p['exit_mode'] not in ('fast', 'slow', 'supertrend_trail', 'atr_trail'):
@@ -1569,4 +2360,52 @@ def validate_params(raw: dict, engine: BacktestEngine) -> dict:
     p['target_points'] = as_float(p['target_points'], 'Target (points)', 0.0001, 100000)
     p['atr_trail_period'] = as_int(p['atr_trail_period'], 'ATR trail period', 1, 200)
     p['atr_trail_mult'] = as_float(p['atr_trail_mult'], 'ATR trail multiplier', 0.05, 50)
+
+    def _norm_mtf(s):
+        s = str(s).strip().lower()
+        if s in ('1d', 'daily', 'd', 'day'):
+            return '1D'
+        if s.endswith('h'):
+            try:
+                return str(int(s[:-1]) * 60) + 'm'
+            except ValueError:
+                pass
+        if s.endswith('m'):
+            try:
+                int(s[:-1])
+                return s
+            except ValueError:
+                pass
+        if s in ('4h', '4hr', '240m', '240'):
+            return '240m'
+        raise ValueError('Unsupported MTF timeframe: ' + str(s))
+
+    for i in range(1, 6):
+        key_tf = f'mtf_rsi_tf{i}'
+        if key_tf in p:
+            p[key_tf] = _norm_mtf(p[key_tf])
+        key_p = f'mtf_rsi_period{i}'
+        if key_p in p:
+            p[key_p] = as_int(p[key_p], f'MTF RSI {i} period', 2, 100)
+        for thr in (f'mtf_rsi_long{i}', f'mtf_rsi_short{i}'):
+            if thr in p:
+                p[thr] = as_float(p[thr], thr, 0, 100)
+        key_u = f'mtf_rsi_use{i}'
+        if key_u in p:
+            p[key_u] = as_bool(p[key_u])
+    for i in range(1, 7):
+        key_tf = f'mtfb_tf{i}'
+        if key_tf in p:
+            p[key_tf] = _norm_mtf(p[key_tf])
+        key_p = f'mtfb_period{i}'
+        if key_p in p:
+            p[key_p] = as_int(p[key_p], f'MTF breakout {i} period', 2, 100)
+        key_u = f'mtfb_use{i}'
+        if key_u in p:
+            p[key_u] = as_bool(p[key_u])
+    for k in ('mtfb_daily_long', 'mtfb_daily_short', 'mtfb_prev_up', 'mtfb_cross_up', 'mtfb_prev_down', 'mtfb_cross_down'):
+        if k in p:
+            p[k] = as_float(p[k], k.replace('_', ' '), 0, 100)
+    if 'mtfb_sl_buffer' in p:
+        p['mtfb_sl_buffer'] = as_float(p['mtfb_sl_buffer'], 'MTF breakout SL buffer', 0, 100000)
     return p
