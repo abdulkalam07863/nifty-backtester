@@ -121,7 +121,10 @@
         const bars = parseBars(buf);
         tfCache.set(tf, bars);
         return bars;
-      })();
+      })().catch((e) => {
+        fetchPromiseCache.delete(tf);
+        throw e;
+      });
       fetchPromiseCache.set(tf, pr);
     }
     return fetchPromiseCache.get(tf);

@@ -111,6 +111,7 @@
         el.value = d[key];
       }
     }
+    updateDisabledInputs();
   }
 
   function applyPreset(presetId) {
