@@ -103,26 +103,29 @@ DEFAULTS = {
     'mtfb_use1': True,
     'mtfb_tf2': '240m',
     'mtfb_period2': 14,
-    'mtfb_use2': True,
+    'mtfb_use2': False,
     'mtfb_tf3': '60m',
     'mtfb_period3': 14,
-    'mtfb_use3': True,
+    'mtfb_use3': False,
     'mtfb_tf4': '30m',
     'mtfb_period4': 14,
-    'mtfb_use4': True,
+    'mtfb_use4': False,
     'mtfb_tf5': '15m',
     'mtfb_period5': 14,
-    'mtfb_use5': True,
+    'mtfb_use5': False,
     'mtfb_tf6': '5m',
     'mtfb_period6': 14,
     'mtfb_use6': True,
     'mtfb_daily_long': 60.0,
     'mtfb_daily_short': 40.0,
-    'mtfb_prev_up': 50.0,
-    'mtfb_cross_up': 60.0,
-    'mtfb_prev_down': 50.0,
-    'mtfb_cross_down': 40.0,
+    'mtfb_prev_up': 55.0,
+    'mtfb_cross_up': 65.0,
+    'mtfb_prev_down': 45.0,
+    'mtfb_cross_down': 35.0,
     'mtfb_sl_buffer': 5.0,
+    'mtfb_daily_slope': True,
+    'mtfb_entry_cap': 80.0,
+    'mtfb_exit_rsi': 0.0,
     'capital': 100000.0,
     'qty': 1.0,
     'slippage': 0.0,
@@ -1835,17 +1838,25 @@ class BacktestEngine:
         cond_short_full = np.zeros(nfull, dtype=bool)
         d_long = float(p.get('mtfb_daily_long', 60.0))
         d_short = float(p.get('mtfb_daily_short', 40.0))
-        prev_up = float(p.get('mtfb_prev_up', 50.0))
-        cross_up = float(p.get('mtfb_cross_up', 60.0))
-        prev_down = float(p.get('mtfb_prev_down', 50.0))
-        cross_down = float(p.get('mtfb_cross_down', 40.0))
+        prev_up = float(p.get('mtfb_prev_up', 55.0))
+        cross_up = float(p.get('mtfb_cross_up', 65.0))
+        prev_down = float(p.get('mtfb_prev_down', 45.0))
+        cross_down = float(p.get('mtfb_cross_down', 35.0))
+        daily_slope = bool(p.get('mtfb_daily_slope', True))
+        entry_cap = float(p.get('mtfb_entry_cap', 80.0))
         for i in range(nfull):
             l_ok = True
             s_ok = True
             if daily['slot']['use']:
                 d = daily['cur'][i]
+                dpv = daily['prev'][i]
                 l_ok = bool(np.isfinite(d) and d > d_long)
                 s_ok = bool(np.isfinite(d) and d < d_short)
+                if daily_slope:
+                    if l_ok:
+                        l_ok = bool(np.isfinite(dpv) and d > dpv)
+                    if s_ok:
+                        s_ok = bool(np.isfinite(dpv) and d < dpv)
             for k, x in enumerate(lowers):
                 cv = x['cur'][i]
                 pv = x['prev'][i]
@@ -1855,11 +1866,15 @@ class BacktestEngine:
                     if is_trigger:
                         if not (finite and pv < prev_up and cv > cross_up):
                             l_ok = False
+                        if l_ok and entry_cap < 100.0 and not (cv <= entry_cap):
+                            l_ok = False
                     elif not (np.isfinite(cv) and cv > cross_up):
                         l_ok = False
                 if s_ok:
                     if is_trigger:
                         if not (finite and pv > prev_down and cv < cross_down):
+                            s_ok = False
+                        if s_ok and entry_cap < 100.0 and not (cv >= (100.0 - entry_cap)):
                             s_ok = False
                     elif not (np.isfinite(cv) and cv < cross_down):
                         s_ok = False
@@ -1906,6 +1921,7 @@ class BacktestEngine:
         use_target = bool(p.get('use_target', False))
         target_points = float(p.get('target_points', 100.0))
         buffer = float(p.get('mtfb_sl_buffer', 5.0))
+        exit_rsi = float(p.get('mtfb_exit_rsi', 0.0))
 
         equity = np.empty(n, dtype='float64')
         trades = []
@@ -1985,6 +2001,14 @@ class BacktestEngine:
                         exit_px = float(o[i]) if o[i] > target_price else target_price; reason = 'target'
                     elif (not long) and l[i] <= target_price:
                         exit_px = float(o[i]) if o[i] < target_price else target_price; reason = 'target'
+                if exit_px is None and exit_rsi > 0.0 and lowers:
+                    gi = int(idx[i])
+                    rv = lowers[trigger_idx]['cur'][gi]
+                    if np.isfinite(rv):
+                        if long and rv < exit_rsi:
+                            exit_px = float(c[i]); reason = 'rsi_exit'
+                        elif (not long) and rv > (100.0 - exit_rsi):
+                            exit_px = float(c[i]); reason = 'rsi_exit'
                 if exit_px is not None:
                     # Count excursion only up to the exit price, not the rest of the exit bar.
                     fav_exit = (exit_px - entry_price) if long else (entry_price - exit_px)
@@ -2422,4 +2446,10 @@ def validate_params(raw: dict, engine: BacktestEngine) -> dict:
             p[k] = as_float(p[k], k.replace('_', ' '), 0, 100)
     if 'mtfb_sl_buffer' in p:
         p['mtfb_sl_buffer'] = as_float(p['mtfb_sl_buffer'], 'MTF breakout SL buffer', 0, 100000)
+    if 'mtfb_daily_slope' in p:
+        p['mtfb_daily_slope'] = as_bool(p['mtfb_daily_slope'])
+    if 'mtfb_entry_cap' in p:
+        p['mtfb_entry_cap'] = as_float(p['mtfb_entry_cap'], 'MTF breakout entry cap', 0, 100)
+    if 'mtfb_exit_rsi' in p:
+        p['mtfb_exit_rsi'] = as_float(p['mtfb_exit_rsi'], 'MTF breakout RSI exit', 0, 100)
     return p
