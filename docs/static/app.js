@@ -9,7 +9,7 @@
   let currentObservers = [];
 
   const FIELD_IDS = [
-    'timeframe', 'direction', 'start', 'end', 'exit_mode',
+    'strategy', 'timeframe', 'direction', 'start', 'end', 'exit_mode',
     'st1_mult', 'st1_period', 'st2_mult', 'st2_period',
     'ema1', 'ema2', 'ema3', 'rsi_period',
     'rsi_day_long', 'rsi_day_short', 'rsi_15_long', 'rsi_15_short',
@@ -17,6 +17,11 @@
     'capital', 'qty', 'slippage',
     'use_sl', 'sl_points', 'use_target', 'target_points',
     'atr_trail_period', 'atr_trail_mult',
+    'mtf_rsi_tf1', 'mtf_rsi_period1', 'mtf_rsi_long1', 'mtf_rsi_short1', 'mtf_rsi_use1',
+    'mtf_rsi_tf2', 'mtf_rsi_period2', 'mtf_rsi_long2', 'mtf_rsi_short2', 'mtf_rsi_use2',
+    'mtf_rsi_tf3', 'mtf_rsi_period3', 'mtf_rsi_long3', 'mtf_rsi_short3', 'mtf_rsi_use3',
+    'mtf_rsi_tf4', 'mtf_rsi_period4', 'mtf_rsi_long4', 'mtf_rsi_short4', 'mtf_rsi_use4',
+    'mtf_rsi_tf5', 'mtf_rsi_period5', 'mtf_rsi_long5', 'mtf_rsi_short5', 'mtf_rsi_use5',
   ];
   const NUMERIC = new Set([
     'st1_mult', 'st1_period', 'st2_mult', 'st2_period',
@@ -24,8 +29,13 @@
     'rsi_day_long', 'rsi_day_short', 'rsi_15_long', 'rsi_15_short',
     'capital', 'qty', 'slippage',
     'sl_points', 'target_points', 'atr_trail_period', 'atr_trail_mult',
+    'mtf_rsi_period1', 'mtf_rsi_long1', 'mtf_rsi_short1',
+    'mtf_rsi_period2', 'mtf_rsi_long2', 'mtf_rsi_short2',
+    'mtf_rsi_period3', 'mtf_rsi_long3', 'mtf_rsi_short3',
+    'mtf_rsi_period4', 'mtf_rsi_long4', 'mtf_rsi_short4',
+    'mtf_rsi_period5', 'mtf_rsi_long5', 'mtf_rsi_short5',
   ]);
-  const BOOLS = new Set(['use_st1', 'use_st2', 'use_ema', 'use_rsi_day', 'use_rsi_15', 'use_sl', 'use_target']);
+  const BOOLS = new Set(['use_st1', 'use_st2', 'use_ema', 'use_rsi_day', 'use_rsi_15', 'use_sl', 'use_target', 'mtf_rsi_use1', 'mtf_rsi_use2', 'mtf_rsi_use3', 'mtf_rsi_use4', 'mtf_rsi_use5']);
   const PRESET_FIELDS = FIELD_IDS.filter((k) =>
     !['start', 'end', 'capital', 'qty', 'slippage'].includes(k));
 
@@ -135,8 +145,13 @@
     ['rsi_15_long', 'rsi_15_short'].forEach((f) => { if ($(f)) $(f).disabled = !($('use_rsi_15') && $('use_rsi_15').checked); });
     const useSlEl = $('use_sl');
     const exitEl = $('exit_mode');
-    const candleSl = !!(exitEl && (exitEl.value === 'candle_high_buffer' || exitEl.value === 'candle_low_buffer'));
+    const candleSl = !!(exitEl && exitEl.value === 'candle_buffer');
     if ($('sl_points')) $('sl_points').disabled = !(useSlEl && useSlEl.checked) && !candleSl;
+    // MTF RSI slot inputs depend on their checkboxes.
+    for (let i = 1; i <= 5; i++) {
+      const on = !!($('mtf_rsi_use' + i) && $('mtf_rsi_use' + i).checked);
+      ['mtf_rsi_tf' + i, 'mtf_rsi_period' + i, 'mtf_rsi_long' + i, 'mtf_rsi_short' + i].forEach((f) => { if ($(f)) $(f).disabled = !on; });
+    }
     const useTgtEl = $('use_target');
     if ($('target_points')) $('target_points').disabled = !(useTgtEl && useTgtEl.checked);
     const atrOn = !!(exitEl && exitEl.value === 'atr_trail');
@@ -513,11 +528,17 @@
     const rsiText = rsiParts.length
       ? ' · RSI ' + params.rsi_period + ' (' + rsiParts.join(', ') + ')'
       : ' · RSI filters off';
-    $('metaLine').textContent =
-      'Tested ' + meta.bars_tested.toLocaleString('en-IN') + ' bars from ' + meta.first_bar +
-      ' to ' + meta.last_bar + ' · Supertrend ' + params.st1_mult + '/' + params.st1_period +
-      ' + ' + params.st2_mult + '/' + params.st2_period +
-      ' · EMA ' + params.ema1 + '/' + params.ema2 + '/' + params.ema3 + rsiText;
+    if (params.strategy === 'mtf_rsi') {
+      $('metaLine').textContent =
+        'Tested ' + meta.bars_tested.toLocaleString('en-IN') + ' bars from ' + meta.first_bar +
+        ' to ' + meta.last_bar + ' · Multi-Timeframe RSI';
+    } else {
+      $('metaLine').textContent =
+        'Tested ' + meta.bars_tested.toLocaleString('en-IN') + ' bars from ' + meta.first_bar +
+        ' to ' + meta.last_bar + ' · Supertrend ' + params.st1_mult + '/' + params.st1_period +
+        ' + ' + params.st2_mult + '/' + params.st2_period +
+        ' · EMA ' + params.ema1 + '/' + params.ema2 + '/' + params.ema3 + rsiText;
+    }
     $('chartNote').textContent = meta.chart_truncated
       ? 'Chart shows the latest ' + meta.chart_bars.toLocaleString('en-IN') + ' bars of ' + meta.bars_tested.toLocaleString('en-IN') + ' tested bars. Stats use the full range.'
       : 'Candles are ' + (meta.timeframe === '1D' ? 'daily' : tfLabel) + ' bars. Supertrend lines change colour with trend; L/S mark entries, X marks exits.';
@@ -556,6 +577,11 @@
       $(id).addEventListener('change', updateDisabledInputs);
     });
     $('exit_mode').addEventListener('change', updateDisabledInputs);
+    if ($('strategy')) $('strategy').addEventListener('change', updateDisabledInputs);
+    for (let i = 1; i <= 5; i++) {
+      const el = $('mtf_rsi_use' + i);
+      if (el) el.addEventListener('change', updateDisabledInputs);
+    }
 
 
     await runBacktest();

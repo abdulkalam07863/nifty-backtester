@@ -482,9 +482,9 @@
       throw new Error('Invalid start or end date');
     }
     if (p.start > p.end) throw new Error('Start date must be on or before end date');
-    if (!['supertrend', 'triple_ema', 'heikin_ashi_adx_rsi', 'amberfs', 'mtf_rsi'].includes(p.strategy)) throw new Error('Strategy must be supertrend, triple_ema, heikin_ashi_adx_rsi, amberfs or mtf_rsi');
+    if (!['supertrend', 'mtf_rsi'].includes(p.strategy)) throw new Error('Strategy must be supertrend or mtf_rsi');
     if (!['both', 'long', 'short'].includes(p.direction)) throw new Error('Direction must be both, long or short');
-    if (!['fast', 'slow', 'supertrend_trail', 'atr_trail', 'candle_high_buffer', 'candle_low_buffer'].includes(p.exit_mode)) throw new Error('Exit rule must be fast, slow, supertrend_trail, atr_trail, candle_high_buffer or candle_low_buffer');
+    if (!['fast', 'slow', 'supertrend_trail', 'atr_trail', 'candle_buffer'].includes(p.exit_mode)) throw new Error('Exit rule must be fast, slow, supertrend_trail, atr_trail or candle_buffer');
     p.st1_mult = asNum(p.st1_mult, 'Supertrend 1 multiplier', 0.05, 50);
     p.st2_mult = asNum(p.st2_mult, 'Supertrend 2 multiplier', 0.05, 50);
     p.st1_period = asInt(p.st1_period, 'Supertrend 1 period', 1, 200);
@@ -1269,8 +1269,7 @@
         entryIdx = i;
         entryEpoch = epoch[i];
         entryLotSize = niftyLotSize(epoch[i]);
-        if (p.exit_mode === 'candle_high_buffer') slPrice = h[i] + p.sl_points;
-        else if (p.exit_mode === 'candle_low_buffer') slPrice = l[i] - p.sl_points;
+        if (p.exit_mode === 'candle_buffer') slPrice = pos === 1 ? l[i] + p.sl_points : h[i] + p.sl_points;
         else if (p.use_sl) slPrice = pos === 1 ? entryPrice - p.sl_points : entryPrice + p.sl_points;
         else slPrice = 0;
         if (p.use_target) targetPrice = pos === 1 ? entryPrice + p.target_points : entryPrice - p.target_points;
@@ -1289,7 +1288,7 @@
         const long = pos === 1;
         let exitPx = null;
         let reason = null;
-        const slActive = p.use_sl || p.exit_mode === 'candle_high_buffer' || p.exit_mode === 'candle_low_buffer';
+        const slActive = p.use_sl || p.exit_mode === 'candle_buffer';
         if (slActive && slPrice) {
           if (long && l[i] <= slPrice) { exitPx = slPrice; reason = 'stop_loss'; }
           else if (!long && h[i] >= slPrice) { exitPx = slPrice; reason = 'stop_loss'; }

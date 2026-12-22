@@ -55,7 +55,7 @@ DEFAULTS = {
     'end': '2026-12-18',
     'strategy': 'supertrend',     # supertrend | triple_ema | heikin_ashi_adx_rsi
     'direction': 'both',          # both | long | short
-    'exit_mode': 'fast',          # fast | slow | supertrend_trail | atr_trail | ema_cross
+    'exit_mode': 'fast',          # fast | slow | supertrend_trail | atr_trail | candle_buffer
     'st1_mult': 4.1,
     'st1_period': 10,
     'st2_mult': 5.6,
@@ -568,10 +568,8 @@ class BacktestEngine:
                 entry_idx = i
                 entry_ts = ts[i]
                 entry_lot_size = nifty_lot_size(ts[i])
-                if p['exit_mode'] == 'candle_high_buffer':
-                    sl_price = float(h[i]) + float(p['sl_points'])
-                elif p['exit_mode'] == 'candle_low_buffer':
-                    sl_price = float(l[i]) - float(p['sl_points'])
+                if p['exit_mode'] == 'candle_buffer':
+                    sl_price = float(l[i]) + float(p['sl_points']) if pos == 1 else float(h[i]) + float(p['sl_points'])
                 elif p['use_sl']:
                     sl_price = (entry_price - float(p['sl_points'])) if pos == 1 else (entry_price + float(p['sl_points']))
                 else:
@@ -588,7 +586,7 @@ class BacktestEngine:
                 long = pos == 1
                 exit_px = None
                 reason = None
-                sl_active = p['use_sl'] or p['exit_mode'] in ('candle_high_buffer', 'candle_low_buffer')
+                sl_active = p['use_sl'] or p['exit_mode'] == 'candle_buffer'
                 if sl_active and sl_price:
                     if long and l[i] <= sl_price:
                         exit_px = sl_price
@@ -2383,8 +2381,8 @@ def validate_params(raw: dict, engine: BacktestEngine) -> dict:
         raise ValueError('Strategy must be supertrend, triple_ema, heikin_ashi_adx_rsi, amberfs, mtf_rsi or mtf_rsi_breakout')
     if p['direction'] not in ('both', 'long', 'short'):
         raise ValueError('Direction must be both, long or short')
-    if p['exit_mode'] not in ('fast', 'slow', 'supertrend_trail', 'atr_trail'):
-        raise ValueError('Exit rule must be fast, slow, supertrend_trail or atr_trail')
+    if p['exit_mode'] not in ('fast', 'slow', 'supertrend_trail', 'atr_trail', 'candle_buffer'):
+        raise ValueError('Exit rule must be fast, slow, supertrend_trail, atr_trail or candle_buffer')
     p['st1_mult'] = as_float(p['st1_mult'], 'Supertrend 1 multiplier', 0.05, 50)
     p['st2_mult'] = as_float(p['st2_mult'], 'Supertrend 2 multiplier', 0.05, 50)
     p['st1_period'] = as_int(p['st1_period'], 'Supertrend 1 period', 1, 200)
