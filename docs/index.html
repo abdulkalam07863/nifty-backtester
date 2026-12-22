@@ -125,13 +125,281 @@
         <p class="hint">Higher-timeframe RSI values are mapped only after their candle closes.</p>
       </section>
 
+      <!-- MTF RSI section removed -->
       <section class="control-group" id="mtfRsiSection" style="display:none">
         <h3>Multi-Timeframe RSI filters</h3>
         <p class="hint">Entry when all enabled timeframe RSI filters agree. Timeframes and thresholds are editable.</p>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtf_rsi_use1" checked><span>Filter 1</span></label>
+          <div class="row three">
+            <label>Timeframe
+              <select id="mtf_rsi_tf1">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H</option>
+                <option value="60m">60m</option>
+                <option value="30m">30m</option>
+                <option value="15m">15m</option>
+                <option value="5m">5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtf_rsi_period1" step="1" min="2" max="100" value="14">
+            </label>
+            <label>Long if above
+              <input type="number" id="mtf_rsi_long1" step="any" min="0" max="100" value="50">
+            </label>
+            <label>Short if below
+              <input type="number" id="mtf_rsi_short1" step="any" min="0" max="100" value="50">
+            </label>
+          </div>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtf_rsi_use2" checked><span>Filter 2</span></label>
+          <div class="row three">
+            <label>Timeframe
+              <select id="mtf_rsi_tf2">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m" selected>4H</option>
+                <option value="60m">60m</option>
+                <option value="30m">30m</option>
+                <option value="15m">15m</option>
+                <option value="5m">5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtf_rsi_period2" step="1" min="2" max="100" value="14">
+            </label>
+            <label>Long if above
+              <input type="number" id="mtf_rsi_long2" step="any" min="0" max="100" value="50">
+            </label>
+            <label>Short if below
+              <input type="number" id="mtf_rsi_short2" step="any" min="0" max="100" value="50">
+            </label>
+          </div>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtf_rsi_use3" checked><span>Filter 3</span></label>
+          <div class="row three">
+            <label>Timeframe
+              <select id="mtf_rsi_tf3">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H</option>
+                <option value="60m">60m</option>
+                <option value="30m" selected>30m</option>
+                <option value="15m">15m</option>
+                <option value="5m">5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtf_rsi_period3" step="1" min="2" max="100" value="14">
+            </label>
+            <label>Long if above
+              <input type="number" id="mtf_rsi_long3" step="any" min="0" max="100" value="50">
+            </label>
+            <label>Short if below
+              <input type="number" id="mtf_rsi_short3" step="any" min="0" max="100" value="50">
+            </label>
+          </div>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtf_rsi_use4" checked><span>Filter 4</span></label>
+          <div class="row three">
+            <label>Timeframe
+              <select id="mtf_rsi_tf4">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H</option>
+                <option value="60m">60m</option>
+                <option value="30m">30m</option>
+                <option value="15m" selected>15m</option>
+                <option value="5m">5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtf_rsi_period4" step="1" min="2" max="100" value="14">
+            </label>
+            <label>Long if above
+              <input type="number" id="mtf_rsi_long4" step="any" min="0" max="100" value="50">
+            </label>
+            <label>Short if below
+              <input type="number" id="mtf_rsi_short4" step="any" min="0" max="100" value="50">
+            </label>
+          </div>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtf_rsi_use5" checked><span>Filter 5</span></label>
+          <div class="row three">
+            <label>Timeframe
+              <select id="mtf_rsi_tf5">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H</option>
+                <option value="60m">60m</option>
+                <option value="30m">30m</option>
+                <option value="15m">15m</option>
+                <option value="5m" selected>5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtf_rsi_period5" step="1" min="2" max="100" value="14">
+            </label>
+            <label>Long if above
+              <input type="number" id="mtf_rsi_long5" step="any" min="0" max="100" value="50">
+            </label>
+            <label>Short if below
+              <input type="number" id="mtf_rsi_short5" step="any" min="0" max="100" value="50">
+            </label>
+          </div>
+        </div>
       </section>
 
       <section class="control-group" id="mtfBreakoutSection" style="display:none">
         <h3>MTF RSI Breakout filters</h3>
+        <p class="hint">Long: Daily RSI above 60. The selected trade timeframe RSI goes from previous candle below 50 to current candle above 60. Other enabled lower timeframes must have current RSI above 60. Short is the reverse. Entry is a stop order at the signal candle high (long) or low (short), valid for the next candle only. If Risk management Stop loss is on, stop loss is a fixed number of points from entry. If it is off, stop loss is the signal candle low/high plus buffer. Target uses Risk management Target points when it is on. Gap exits fill at the bar open.</p>
+        <div class="row two">
+          <label>Daily RSI above (long)
+            <input type="number" id="mtfb_daily_long" step="any" min="0" max="100" value="60">
+          </label>
+          <label>Daily RSI below (short)
+            <input type="number" id="mtfb_daily_short" step="any" min="0" max="100" value="40">
+          </label>
+        </div>
+        <div class="row two">
+          <label>Lower TF previous RSI below (long)
+            <input type="number" id="mtfb_prev_up" step="any" min="0" max="100" value="55">
+          </label>
+          <label>Lower TF current RSI above (long)
+            <input type="number" id="mtfb_cross_up" step="any" min="0" max="100" value="65">
+          </label>
+        </div>
+        <div class="row two">
+          <label>Lower TF previous RSI above (short)
+            <input type="number" id="mtfb_prev_down" step="any" min="0" max="100" value="45">
+          </label>
+          <label>Lower TF current RSI below (short)
+            <input type="number" id="mtfb_cross_down" step="any" min="0" max="100" value="35">
+          </label>
+        </div>
+        <div class="row two">
+          <label>SL buffer (points)
+            <input type="number" id="mtfb_sl_buffer" step="any" min="0" max="100000" value="5">
+          </label>
+          <label class="toggle"><input type="checkbox" id="mtfb_daily_slope" checked><span>Daily RSI must be rising (long) / falling (short)</span></label>
+        </div>
+        <div class="row two">
+          <label>Entry RSI cap (skip if trigger RSI above this; 100 = off)
+            <input type="number" id="mtfb_entry_cap" step="any" min="0" max="100" value="80">
+          </label>
+          <label>RSI exit level (exit when trigger RSI falls below this; 0 = off)
+            <input type="number" id="mtfb_exit_rsi" step="any" min="0" max="100" value="0">
+          </label>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtfb_use1" checked><span>Slot 1: Daily filter</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="mtfb_tf1">
+                <option value="1D" selected>1D (Daily)</option>
+                <option value="240m">4H</option>
+                <option value="60m">1H</option>
+                <option value="30m">30m</option>
+                <option value="15m">15m</option>
+                <option value="5m">5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtfb_period1" step="1" min="2" max="100" value="14">
+            </label>
+          </div>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtfb_use2"><span>Slot 2: Lower TF 1</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="mtfb_tf2">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m" selected>4H</option>
+                <option value="60m">1H</option>
+                <option value="30m">30m</option>
+                <option value="15m">15m</option>
+                <option value="5m">5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtfb_period2" step="1" min="2" max="100" value="14">
+            </label>
+          </div>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtfb_use3"><span>Slot 3: Lower TF 2</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="mtfb_tf3">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H</option>
+                <option value="60m" selected>1H</option>
+                <option value="30m">30m</option>
+                <option value="15m">15m</option>
+                <option value="5m">5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtfb_period3" step="1" min="2" max="100" value="14">
+            </label>
+          </div>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtfb_use4"><span>Slot 4: Lower TF 3</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="mtfb_tf4">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H</option>
+                <option value="60m">1H</option>
+                <option value="30m" selected>30m</option>
+                <option value="15m">15m</option>
+                <option value="5m">5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtfb_period4" step="1" min="2" max="100" value="14">
+            </label>
+          </div>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtfb_use5"><span>Slot 5: Lower TF 4</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="mtfb_tf5">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H</option>
+                <option value="60m">1H</option>
+                <option value="30m">30m</option>
+                <option value="15m" selected>15m</option>
+                <option value="5m">5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtfb_period5" step="1" min="2" max="100" value="14">
+            </label>
+          </div>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="mtfb_use6" checked><span>Slot 6: Lower TF 5</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="mtfb_tf6">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H</option>
+                <option value="60m">1H</option>
+                <option value="30m">30m</option>
+                <option value="15m">15m</option>
+                <option value="5m" selected>5m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="mtfb_period6" step="1" min="2" max="100" value="14">
+            </label>
+          </div>
+        </div>
       </section>
 
       <section class="control-group">
@@ -204,6 +472,13 @@
           <h2>Price, Supertrends &amp; EMAs</h2>
           <p id="chartNote" class="muted small"></p>
         </div>
+        <div class="legend">
+          <span><i class="dot" style="background:#26a69a"></i>Supertrend 1 (fast)</span>
+          <span><i class="dot" style="background:#ffa726"></i>Supertrend 2 (slow)</span>
+          <span><i class="dot" style="background:#42a5f5"></i>EMA 1</span>
+          <span><i class="dot" style="background:#ab47bc"></i>EMA 2</span>
+          <span><i class="dot" style="background:#ffca28"></i>EMA 3</span>
+        </div>
       </div>
       <div id="priceChart" class="chart price-chart"></div>
     </section>
@@ -212,12 +487,17 @@
       <section class="card">
         <div class="card-head">
           <h2>Equity curve</h2>
+          <p class="muted small">Mark-to-market at bar close</p>
         </div>
         <div id="equityChart" class="chart small-chart"></div>
       </section>
       <section class="card">
         <div class="card-head">
           <h2>RSI</h2>
+          <div class="legend">
+            <span><i class="dot" style="background:#f59e0b"></i>Daily RSI</span>
+            <span><i class="dot" style="background:#38bdf8"></i>15m RSI</span>
+          </div>
         </div>
         <div id="rsiChart" class="chart small-chart"></div>
       </section>
@@ -227,6 +507,7 @@
       <div class="card-head">
         <div>
           <h2>Trades</h2>
+          <p id="tradeCount" class="muted small"></p>
         </div>
         <button type="button" id="downloadTrades" class="btn ghost small-btn" disabled>Download CSV</button>
       </div>
@@ -236,6 +517,16 @@
           <tr>
             <th>#</th>
             <th>Side</th>
+            <th>Signal time</th>
+            <th>Entry time</th>
+            <th class="num">Entry</th>
+            <th>Exit time</th>
+            <th class="num">Exit</th>
+            <th class="num">Points</th>
+            <th class="num">P&amp;L (₹)</th>
+            <th class="num">Max in favour</th>
+            <th class="num">Max against</th>
+            <th class="num">Bars</th>
             <th>Exit reason</th>
           </tr>
           </thead>
