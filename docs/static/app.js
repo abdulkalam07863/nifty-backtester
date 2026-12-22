@@ -102,7 +102,7 @@
       const el = $(key);
       if (!el) continue;
       if (BOOLS.has(key)) {
-        el.checked = !!d[key];
+        if (d[key] !== undefined) el.checked = !!d[key];
       } else if (key === 'start') {
         el.value = d.start < config.data_start ? config.data_start : d.start;
       } else if (key === 'end') {
@@ -121,7 +121,7 @@
     for (const key of PRESET_FIELDS) {
       const el = $(key);
       if (!el) continue;
-      if (BOOLS.has(key)) el.checked = !!values[key];
+      if (BOOLS.has(key)) { if (values[key] !== undefined) el.checked = !!values[key]; }
       else if (values[key] !== undefined) el.value = values[key];
     }
     const hint = $('presetHint');
