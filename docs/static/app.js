@@ -9,7 +9,7 @@
   let currentObservers = [];
 
   const FIELD_IDS = [
-    'strategy', 'timeframe', 'direction', 'start', 'end', 'exit_mode',
+    'timeframe', 'direction', 'start', 'end', 'exit_mode',
     'st1_mult', 'st1_period', 'st2_mult', 'st2_period',
     'ema1', 'ema2', 'ema3', 'rsi_period',
     'rsi_day_long', 'rsi_day_short', 'rsi_15_long', 'rsi_15_short',
@@ -579,7 +579,6 @@
       $(id).addEventListener('change', updateDisabledInputs);
     });
     $('exit_mode').addEventListener('change', updateDisabledInputs);
-    if ($('strategy')) $('strategy').addEventListener('change', updateDisabledInputs);
     for (let i = 1; i <= 5; i++) {
       const el = $('mtf_rsi_use' + i);
       if (el) el.addEventListener('change', updateDisabledInputs);
