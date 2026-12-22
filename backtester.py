@@ -593,7 +593,7 @@ class BacktestEngine:
                 entry_ts = ts[i]
                 entry_lot_size = nifty_lot_size(ts[i])
                 if p['exit_mode'] == 'candle_buffer':
-                    sl_price = float(l[i]) + float(p['sl_points']) if pos == 1 else float(h[i]) + float(p['sl_points'])
+                    sl_price = (float(pending['signal_low']) + float(p['sl_points'])) if pos == 1 else (float(pending['signal_high']) + float(p['sl_points']))
                 elif p['use_sl']:
                     sl_price = (entry_price - float(p['sl_points'])) if pos == 1 else (entry_price + float(p['sl_points']))
                 else:
@@ -2073,9 +2073,9 @@ class BacktestEngine:
                 is_long = allow_long and bool(cond_long_full[gi]) and (gi == 0 or not bool(cond_long_full[gi - 1]))
                 is_short = allow_short and bool(cond_short_full[gi]) and (gi == 0 or not bool(cond_short_full[gi - 1]))
                 if is_long:
-                    pending = {'side': 1, 'level': float(h[i]), 'stop': float(l[i]) - buffer, 'signal_ts': ts[i]}
+                    pending = {'side': 1, 'level': float(h[i]), 'stop': float(l[i]) - buffer, 'signal_ts': ts[i], 'signal_low': float(l[i]), 'signal_high': float(h[i])}
                 elif is_short:
-                    pending = {'side': -1, 'level': float(l[i]), 'stop': float(h[i]) + buffer, 'signal_ts': ts[i]}
+                    pending = {'side': -1, 'level': float(l[i]), 'stop': float(h[i]) + buffer, 'signal_ts': ts[i], 'signal_low': float(l[i]), 'signal_high': float(h[i])}
 
         if pos != 0:
             exit_px = c[-1] - slip if pos == 1 else c[-1] + slip
