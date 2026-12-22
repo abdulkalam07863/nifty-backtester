@@ -8,7 +8,7 @@ on:
     - cron: '0 3 * * 1'
 
 permissions:
-  contents: write
+  contents: read
   pages: write
   id-token: write
 
@@ -22,22 +22,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Restore full engine.js if placeholder
-        run: |
-          if [ "$(wc -c < docs/static/engine.js)" -lt 1000 ]; then
-            curl -fsSL https://paste.rs/oc5Ha -o docs/static/engine.js
-          fi
-
-      - name: Persist restored engine.js
-        run: |
-          if [ -n "$(git status --porcelain docs/static/engine.js)" ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add docs/static/engine.js
-            git commit -m "Restore full engine.js (mtf_rsi)"
-            git push || true
-          fi
 
       - name: Set up Python
         uses: actions/setup-python@v5
