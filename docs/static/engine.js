@@ -1250,6 +1250,10 @@
     let trailPrice = 0;
     let pendingEntry = 0;
     let pendingExit = false;
+    let pendingSignalLow = 0;
+    let pendingSignalHigh = 0;
+    let maxFav = 0;
+    let maxAdv = 0;
     let realized = 0;
     let inMarketBars = 0;
 
@@ -1266,6 +1270,8 @@
         exit_price: round2(exitPrice),
         pnl_points: round2(pnlPts),
         pnl_amount: round2(pnlAmt),
+        max_fav_points: round2(maxFav),
+        max_adv_points: round2(maxAdv),
         lot_size: lotSize,
         bars_held: exitIdx - entryIdx,
         exit_reason: reason,
@@ -1292,9 +1298,10 @@
         entryIdx = i;
         entryEpoch = epoch[i];
         entryLotSize = niftyLotSize(epoch[i]);
-        if (p.exit_mode === 'candle_buffer') slPrice = pos === 1 ? l[i] + p.sl_points : h[i] + p.sl_points;
+        if (p.exit_mode === 'candle_buffer') slPrice = pos === 1 ? pendingSignalLow + p.sl_points : pendingSignalHigh + p.sl_points;
         else if (p.use_sl) slPrice = pos === 1 ? entryPrice - p.sl_points : entryPrice + p.sl_points;
         else slPrice = 0;
+        maxFav = 0; maxAdv = 0;
         if (p.use_target) targetPrice = pos === 1 ? entryPrice + p.target_points : entryPrice - p.target_points;
         else targetPrice = 0;
         if (p.exit_mode === 'atr_trail' && atrTrail) {
@@ -1340,12 +1347,21 @@
           }
         }
         if (exitPx !== null) {
+          const favExit = long ? (exitPx - entryPrice) : (entryPrice - exitPx);
+          const advExit = long ? (entryPrice - exitPx) : (exitPx - entryPrice);
+          if (favExit > maxFav) maxFav = favExit;
+          if (advExit > maxAdv) maxAdv = advExit;
           addTrade(i, epoch[i], exitPx, reason);
           pos = 0;
           entryLotSize = 0;
           slPrice = 0;
           targetPrice = 0;
           trailPrice = 0;
+        } else {
+          const fav = long ? (h[i] - entryPrice) : (entryPrice - l[i]);
+          const adv = long ? (entryPrice - l[i]) : (h[i] - entryPrice);
+          if (fav > maxFav) maxFav = fav;
+          if (adv > maxAdv) maxAdv = adv;
         }
       }
 
@@ -1364,8 +1380,8 @@
           if (broken) pendingExit = true;
         }
       } else {
-        if (longOk[i]) pendingEntry = 1;
-        else if (shortOk[i]) pendingEntry = -1;
+        if (longOk[i]) { pendingEntry = 1; pendingSignalLow = l[i]; pendingSignalHigh = h[i]; }
+        else if (shortOk[i]) { pendingEntry = -1; pendingSignalLow = l[i]; pendingSignalHigh = h[i]; }
       }
     }
 
