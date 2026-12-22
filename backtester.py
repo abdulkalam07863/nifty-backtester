@@ -568,7 +568,14 @@ class BacktestEngine:
                 entry_idx = i
                 entry_ts = ts[i]
                 entry_lot_size = nifty_lot_size(ts[i])
-                sl_price = (entry_price - float(p['sl_points'])) if (pos == 1 and p['use_sl']) else ((entry_price + float(p['sl_points'])) if (pos == -1 and p['use_sl']) else 0.0)
+                if p['exit_mode'] == 'candle_high_buffer':
+                    sl_price = float(h[i]) + float(p['sl_points'])
+                elif p['exit_mode'] == 'candle_low_buffer':
+                    sl_price = float(l[i]) - float(p['sl_points'])
+                elif p['use_sl']:
+                    sl_price = (entry_price - float(p['sl_points'])) if pos == 1 else (entry_price + float(p['sl_points']))
+                else:
+                    sl_price = 0.0
                 target_price = (entry_price + float(p['target_points'])) if (pos == 1 and p['use_target']) else ((entry_price - float(p['target_points'])) if (pos == -1 and p['use_target']) else 0.0)
                 if p['exit_mode'] == 'atr_trail' and atr_trail is not None:
                     a = float(atr_trail[i])
@@ -581,7 +588,8 @@ class BacktestEngine:
                 long = pos == 1
                 exit_px = None
                 reason = None
-                if p['use_sl'] and sl_price:
+                sl_active = p['use_sl'] or p['exit_mode'] in ('candle_high_buffer', 'candle_low_buffer')
+                if sl_active and sl_price:
                     if long and l[i] <= sl_price:
                         exit_px = sl_price
                         reason = 'stop_loss'
