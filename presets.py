@@ -96,12 +96,18 @@ PRESETS = {
     },
     'mtf_rsi_breakout': {
         'label': 'MTF RSI Breakout · 6 TFs',
-        'description': 'Daily RSI above 60, selected timeframe RSI flips from previous candle < 50 to current > 60, and other lower timeframes (4H, 1H, 30m, 15m, 5m) stay above 60. Entry on signal candle high/low break in the next candle. Stop loss at signal candle low/high plus 5 point buffer when the fixed stop loss is off; target and stop use the Risk management point values when they are on.',
+        'description': 'Daily RSI above 60 and rising, selected timeframe RSI flips from previous candle below 55 to current above 65, and other lower timeframes (4H, 1H, 30m, 15m, 5m) stay above 65. Entries are skipped when the selected timeframe RSI is above 80. Entry is a stop order at the signal candle high/low, valid for the next candle only. Stop loss at signal candle low/high plus 5 point buffer when the fixed stop loss is off; target and stop use the Risk management point values when they are on. Gap exits fill at the bar open.',
         'params': {
             'strategy': 'mtf_rsi_breakout',
             'timeframe': '5m',
             'direction': 'both',
             'capital': 100000.0,
+            'mtfb_prev_up': 55.0,
+            'mtfb_cross_up': 65.0,
+            'mtfb_prev_down': 45.0,
+            'mtfb_cross_down': 35.0,
+            'mtfb_daily_slope': True,
+            'mtfb_entry_cap': 80.0,
         },
     },
     'heikin_ashi_adx_rsi': {
