@@ -17,7 +17,7 @@
     st1_mult: 4.1, st1_period: 10, st2_mult: 5.6, st2_period: 10,
     ema1: 20, ema2: 50, ema3: 100, rsi_period: 14,
     rsi_day_long: 50.0, rsi_day_short: 50.0, rsi_15_long: 50.0, rsi_15_short: 50.0,
-    use_st1: true, use_st2: true, use_ema: true, use_rsi_day: true, use_rsi_15: true,
+    use_st1: true, use_st2: true, use_ema: true, use_ema1: true, use_ema2: true, use_ema3: true, use_rsi_day: true, use_rsi_15: true,
     mtf_rsi_tf1: '1D', mtf_rsi_period1: 14, mtf_rsi_long1: 50.0, mtf_rsi_short1: 50.0, mtf_rsi_use1: true,
     mtf_rsi_tf2: '240m', mtf_rsi_period2: 14, mtf_rsi_long2: 50.0, mtf_rsi_short2: 50.0, mtf_rsi_use2: true,
     mtf_rsi_tf3: '30m', mtf_rsi_period3: 14, mtf_rsi_long3: 50.0, mtf_rsi_short3: 50.0, mtf_rsi_use3: true,
@@ -482,9 +482,9 @@
       throw new Error('Invalid start or end date');
     }
     if (p.start > p.end) throw new Error('Start date must be on or before end date');
-    if (!['supertrend', 'triple_ema', 'heikin_ashi_adx_rsi', 'amberfs', 'mtf_rsi'].includes(p.strategy)) throw new Error('Strategy must be supertrend, triple_ema, heikin_ashi_adx_rsi, amberfs or mtf_rsi');
+    if (!['supertrend', 'mtf_rsi'].includes(p.strategy)) throw new Error('Strategy must be supertrend or mtf_rsi');
     if (!['both', 'long', 'short'].includes(p.direction)) throw new Error('Direction must be both, long or short');
-    if (!['fast', 'slow', 'supertrend_trail', 'atr_trail'].includes(p.exit_mode)) throw new Error('Exit rule must be fast, slow, supertrend_trail or atr_trail');
+    if (!['fast', 'slow', 'supertrend_trail', 'atr_trail', 'candle_buffer'].includes(p.exit_mode)) throw new Error('Exit rule must be fast, slow, supertrend_trail, atr_trail or candle_buffer');
     p.st1_mult = asNum(p.st1_mult, 'Supertrend 1 multiplier', 0.05, 50);
     p.st2_mult = asNum(p.st2_mult, 'Supertrend 2 multiplier', 0.05, 50);
     p.st1_period = asInt(p.st1_period, 'Supertrend 1 period', 1, 200);
@@ -496,7 +496,7 @@
     for (const k of ['rsi_day_long', 'rsi_day_short', 'rsi_15_long', 'rsi_15_short']) {
       p[k] = asNum(p[k], k.replace(/_/g, ' '), 0, 100);
     }
-    for (const k of ['use_st1', 'use_st2', 'use_ema', 'use_rsi_day', 'use_rsi_15']) p[k] = asBool(p[k]);
+    for (const k of ['use_st1', 'use_st2', 'use_ema', 'use_ema1', 'use_ema2', 'use_ema3', 'use_rsi_day', 'use_rsi_15']) p[k] = asBool(p[k]);
     p.capital = asNum(p.capital, 'Capital', 1, 1e12);
     p.qty = asNum(p.qty, 'Lots', 0.0001, 1e9);
     p.slippage = asNum(p.slippage, 'Slippage', 0, 10000);
@@ -1193,9 +1193,32 @@
         const _bear = _valid && e1[i] < e2[i] && e2[i] < e3[i] && c[i] < e1[i];
         emaBull[i] = _bull ? 1 : 0;
         emaBear[i] = _bear ? 1 : 0;
-        if (p.use_ema) {
-          if (!_bull) lb = false;
-          if (!_bear) sb = false;
+        const _useEmaAny = !!(p.use_ema1 || p.use_ema2 || p.use_ema3);
+        if (_useEmaAny) {
+          let _eb = true, _es = true;
+          if (p.use_ema1) {
+            if (!Number.isFinite(e1[i])) { _eb = false; _es = false; }
+            else { if (!(c[i] > e1[i])) _eb = false; if (!(c[i] < e1[i])) _es = false; }
+          }
+          if (p.use_ema2) {
+            if (!Number.isFinite(e2[i])) { _eb = false; _es = false; }
+            else { if (!(c[i] > e2[i])) _eb = false; if (!(c[i] < e2[i])) _es = false; }
+          }
+          if (p.use_ema3) {
+            if (!Number.isFinite(e3[i])) { _eb = false; _es = false; }
+            else { if (!(c[i] > e3[i])) _eb = false; if (!(c[i] < e3[i])) _es = false; }
+          }
+          if (p.use_ema1 && p.use_ema2) {
+            if (!(e1[i] > e2[i])) _eb = false; if (!(e1[i] < e2[i])) _es = false;
+          }
+          if (p.use_ema2 && p.use_ema3) {
+            if (!(e2[i] > e3[i])) _eb = false; if (!(e2[i] < e3[i])) _es = false;
+          }
+          if (p.use_ema1 && p.use_ema3 && !p.use_ema2) {
+            if (!(e1[i] > e3[i])) _eb = false; if (!(e1[i] < e3[i])) _es = false;
+          }
+          if (!_eb) lb = false;
+          if (!_es) sb = false;
         }
         if (p.use_rsi_day) {
           if (!(Number.isFinite(rd[i]) && rd[i] > p.rsi_day_long)) lb = false;
@@ -1227,6 +1250,10 @@
     let trailPrice = 0;
     let pendingEntry = 0;
     let pendingExit = false;
+    let pendingSignalLow = 0;
+    let pendingSignalHigh = 0;
+    let maxFav = 0;
+    let maxAdv = 0;
     let realized = 0;
     let inMarketBars = 0;
 
@@ -1243,6 +1270,8 @@
         exit_price: round2(exitPrice),
         pnl_points: round2(pnlPts),
         pnl_amount: round2(pnlAmt),
+        max_fav_points: round2(maxFav),
+        max_adv_points: round2(maxAdv),
         lot_size: lotSize,
         bars_held: exitIdx - entryIdx,
         exit_reason: reason,
@@ -1269,8 +1298,10 @@
         entryIdx = i;
         entryEpoch = epoch[i];
         entryLotSize = niftyLotSize(epoch[i]);
-        if (p.use_sl) slPrice = pos === 1 ? entryPrice - p.sl_points : entryPrice + p.sl_points;
+        if (p.exit_mode === 'candle_buffer') slPrice = pos === 1 ? pendingSignalLow + p.sl_points : pendingSignalHigh + p.sl_points;
+        else if (p.use_sl) slPrice = pos === 1 ? entryPrice - p.sl_points : entryPrice + p.sl_points;
         else slPrice = 0;
+        maxFav = 0; maxAdv = 0;
         if (p.use_target) targetPrice = pos === 1 ? entryPrice + p.target_points : entryPrice - p.target_points;
         else targetPrice = 0;
         if (p.exit_mode === 'atr_trail' && atrTrail) {
@@ -1287,7 +1318,8 @@
         const long = pos === 1;
         let exitPx = null;
         let reason = null;
-        if (p.use_sl && slPrice) {
+        const slActive = p.use_sl || p.exit_mode === 'candle_buffer';
+        if (slActive && slPrice) {
           if (long && l[i] <= slPrice) { exitPx = slPrice; reason = 'stop_loss'; }
           else if (!long && h[i] >= slPrice) { exitPx = slPrice; reason = 'stop_loss'; }
         }
@@ -1315,12 +1347,21 @@
           }
         }
         if (exitPx !== null) {
+          const favExit = long ? (exitPx - entryPrice) : (entryPrice - exitPx);
+          const advExit = long ? (entryPrice - exitPx) : (exitPx - entryPrice);
+          if (favExit > maxFav) maxFav = favExit;
+          if (advExit > maxAdv) maxAdv = advExit;
           addTrade(i, epoch[i], exitPx, reason);
           pos = 0;
           entryLotSize = 0;
           slPrice = 0;
           targetPrice = 0;
           trailPrice = 0;
+        } else {
+          const fav = long ? (h[i] - entryPrice) : (entryPrice - l[i]);
+          const adv = long ? (entryPrice - l[i]) : (h[i] - entryPrice);
+          if (fav > maxFav) maxFav = fav;
+          if (adv > maxAdv) maxAdv = adv;
         }
       }
 
@@ -1339,8 +1380,8 @@
           if (broken) pendingExit = true;
         }
       } else {
-        if (longOk[i]) pendingEntry = 1;
-        else if (shortOk[i]) pendingEntry = -1;
+        if (longOk[i]) { pendingEntry = 1; pendingSignalLow = l[i]; pendingSignalHigh = h[i]; }
+        else if (shortOk[i]) { pendingEntry = -1; pendingSignalLow = l[i]; pendingSignalHigh = h[i]; }
       }
     }
 
