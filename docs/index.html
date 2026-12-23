@@ -46,7 +46,7 @@
             <option value="slow">Slow Supertrend flip</option>
             <option value="supertrend_trail">Supertrend trailing</option>
             <option value="atr_trail">ATR trailing</option>
-            <option value="candle_buffer">Candle low (long) / high (short) + buffer (2-in-1)</option>
+            <option value="candle_buffer">Candle low (long) − buffer / high (short) + buffer (2-in-1)</option>
           </select>
         </label>
         <p class="hint">Signals use the bar close. Orders fill at the next bar open. Positions can carry across sessions.</p>
@@ -438,6 +438,19 @@
         <p class="hint">SL and target are in index points. ATR trail settings are used only when exit rule is ATR trailing.</p>
       </section>
 
+      <section class="control-group" id="minerSection">
+        <h3>Strategy miner</h3>
+        <p class="hint">Searches timeframes, exits, Supertrend, EMA, RSI, stop and target settings. Keeps the best sets below. Press again to refine them.</p>
+        <label>Min trades to keep a set
+          <input type="number" id="mineMinTrades" step="1" min="1" max="500" value="15">
+        </label>
+        <div class="actions">
+          <button type="button" id="mineBtn" class="btn primary">Mine strategies</button>
+          <button type="button" id="mineStopBtn" class="btn ghost" disabled>Stop</button>
+        </div>
+        <p id="mineStatus" class="hint" aria-live="polite"></p>
+      </section>
+
       <div class="actions sticky-actions">
         <button type="submit" id="runBtn" class="btn primary">Run backtest</button>
         <button type="button" id="resetBtn" class="btn ghost">Reset</button>
@@ -463,6 +476,33 @@
     <div id="errorBox" class="banner error hidden" role="alert"></div>
 
     <section id="statsGrid" class="stats-grid" aria-live="polite"></section>
+
+    <section class="card" id="minerCard">
+      <div class="card-head">
+        <div>
+          <h2>Mined strategies</h2>
+          <p id="mineSummary" class="muted small">No mined strategies yet.</p>
+        </div>
+        <button type="button" id="mineClearBtn" class="btn ghost small-btn" disabled>Clear saved</button>
+      </div>
+      <div class="table-wrap">
+        <table id="mineTable">
+          <thead>
+          <tr>
+            <th>#</th>
+            <th>Parameters</th>
+            <th class="num">Trades</th>
+            <th class="num">Win %</th>
+            <th class="num">PF</th>
+            <th class="num">Return</th>
+            <th class="num">Net P&amp;L</th>
+            <th>Action</th>
+          </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
 
     <section class="card chart-card">
       <div class="card-head">
@@ -547,5 +587,6 @@
 <script src="static/auth-ui.js"></script>
 <script src="static/engine.js"></script>
 <script src="static/app.js"></script>
+<script src="static/miner.js"></script>
 </body>
 </html>
