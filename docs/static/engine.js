@@ -12,12 +12,12 @@
   const REC = 24;
 
   const DEFAULTS = {
-    timeframe: '15m', start: '2025-07-01', end: '2026-12-18',
+    timeframe: '5m', start: '2025-07-01', end: '2026-12-18',
     strategy: 'supertrend', indicator_mode: 'mixed', direction: 'both', exit_mode: 'fast',
-    st1_mult: 4.1, st1_period: 10, st2_mult: 5.6, st2_period: 10,
-    ema1: 20, ema2: 50, ema3: 100, rsi_period: 14,
+    st1_mult: 3.5, st1_period: 14, st2_mult: 5.6, st2_period: 20,
+    ema1: 10, ema2: 30, ema3: 100, rsi_period: 14,
     rsi_day_long: 50.0, rsi_day_short: 50.0, rsi_15_long: 50.0, rsi_15_short: 50.0,
-    use_st1: true, use_st2: true, use_ema: true, use_ema1: true, use_ema2: true, use_ema3: true, use_rsi_day: true, use_rsi_15: true,
+    use_st1: true, use_st2: true, use_ema: true, use_ema1: true, use_ema2: true, use_ema3: true, use_rsi_day: false, use_rsi_15: false,
     mtf_rsi_tf1: '1D', mtf_rsi_period1: 14, mtf_rsi_long1: 50.0, mtf_rsi_short1: 50.0, mtf_rsi_use1: true,
     mtf_rsi_tf2: '240m', mtf_rsi_period2: 14, mtf_rsi_long2: 50.0, mtf_rsi_short2: 50.0, mtf_rsi_use2: true,
     mtf_rsi_tf3: '30m', mtf_rsi_period3: 14, mtf_rsi_long3: 50.0, mtf_rsi_short3: 50.0, mtf_rsi_use3: true,

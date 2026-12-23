@@ -50,19 +50,19 @@ MAX_CHART_BARS = 12000
 MAX_EQUITY_POINTS = 2500
 
 DEFAULTS = {
-    'timeframe': '15m',
+    'timeframe': '5m',
     'start': '2026-11-02',
     'end': '2026-12-18',
     'strategy': 'supertrend',     # supertrend | triple_ema | heikin_ashi_adx_rsi
     'indicator_mode': 'mixed',    # rsi | supertrend | ema | mixed
     'direction': 'both',          # both | long | short
     'exit_mode': 'fast',          # fast | slow | supertrend_trail | atr_trail | candle_buffer
-    'st1_mult': 4.1,
-    'st1_period': 10,
+    'st1_mult': 3.5,
+    'st1_period': 14,
     'st2_mult': 5.6,
-    'st2_period': 10,
-    'ema1': 20,
-    'ema2': 50,
+    'st2_period': 20,
+    'ema1': 10,
+    'ema2': 30,
     'ema3': 100,
     'rsi_period': 14,
     'rsi_day_long': 50.0,
@@ -75,8 +75,8 @@ DEFAULTS = {
     'use_ema1': True,
     'use_ema2': True,
     'use_ema3': True,
-    'use_rsi_day': True,
-    'use_rsi_15': True,
+    'use_rsi_day': False,
+    'use_rsi_15': False,
     'mtf_rsi_tf1': '1D',
     'mtf_rsi_period1': 14,
     'mtf_rsi_long1': 50.0,
