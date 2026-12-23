@@ -663,7 +663,10 @@
     window.addEventListener('focus', checkDataUpdate);
   }
 
+  let initStarted = false;
   async function init() {
+    if (initStarted) return;
+    initStarted = true;
     try {
       config = await window.NiftyAuth.fetchMeta();
       const tfSel = $('timeframe');
