@@ -49,9 +49,9 @@
   }
 
   let metaCache = null;
-  async function fetchMeta() {
-    if (metaCache) return metaCache;
-    const res = await apiFetch('/api/meta', { method: 'GET' });
+  async function fetchMeta(force) {
+    if (metaCache && !force) return metaCache;
+    const res = await apiFetch('/api/meta', { method: 'GET', cache: 'no-store' });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || ('Meta failed (HTTP ' + res.status + ')'));
     metaCache = data;
@@ -65,8 +65,9 @@
     if (!info || !info.chunks) throw new Error('No data available for ' + tf);
     const parts = [];
     let total = 0;
+    const ver = encodeURIComponent(String(meta.built_at || meta.data_end || ''));
     for (let i = 0; i < info.chunks; i++) {
-      const res = await apiFetch('/api/data/' + encodeURIComponent(tf) + '?chunk=' + i, { method: 'GET' });
+      const res = await apiFetch('/api/data/' + encodeURIComponent(tf) + '?chunk=' + i + (ver ? '&v=' + ver : ''), { method: 'GET', cache: 'no-store' });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
         throw new Error(d.error || ('Data load failed (HTTP ' + res.status + ')'));
