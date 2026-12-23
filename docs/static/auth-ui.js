@@ -76,7 +76,12 @@
         overlay = null;
         onAuthenticated(user);
       } catch (e) {
-        err.textContent = e.message || String(e);
+        const msg = e.message || String(e);
+        err.textContent = msg;
+        if (msg.toLowerCase().indexOf('already') >= 0) {
+          localStorage.setItem('nifty_setup_done', '1');
+          setTimeout(() => showOverlay('login'), 1200);
+        }
       } finally {
         btn.disabled = false;
         btn.textContent = mode === 'setup' ? 'Create admin' : 'Sign in';
@@ -107,20 +112,13 @@
   }
 
   async function initAuth() {
-    let needsSetup = false;
-    try {
-      const res = await fetch(auth.API + '/api/setup/status');
-      const data = await res.json();
-      needsSetup = !!data.needsSetup;
-    } catch (e) {
-      needsSetup = false;
-    }
     const user = await auth.me();
     if (user) {
       onAuthenticated(user);
       return;
     }
-    showOverlay(needsSetup ? 'setup' : 'login');
+    const hasAccount = localStorage.getItem('nifty_setup_done') === '1';
+    showOverlay(hasAccount ? 'login' : 'setup');
   }
 
   // Admin modal

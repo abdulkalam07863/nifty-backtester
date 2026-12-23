@@ -42,19 +42,6 @@ jobs:
       - name: Install Node packages
         run: npm ci
 
-      - name: Deploy Convex backend
-        env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
-        run: npx convex deploy --yes --typecheck disable
-
-      - name: Set Convex sync secret
-        env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
-        run: |
-          if [ -n "$CONVEX_DEPLOY_KEY" ]; then
-            npx convex env set DATA_SYNC_SECRET "$CONVEX_DEPLOY_KEY" || true
-          fi
-
       - name: Fetch upstream NIFTY data
         run: |
           git clone --depth 1 https://github.com/aeron7/nifty-banknifty-intraday-data.git data/aeron7
@@ -65,17 +52,8 @@ jobs:
 
       - name: Build static browser data files
         env:
-          STATIC_DATA_DIR: build/data
+          STATIC_DATA_DIR: docs/data
         run: python scripts/build_static.py
-
-      - name: Sync data to Convex
-        env:
-          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
-          STATIC_DATA_DIR: build/data
-        run: node scripts/sync_convex_data.mjs
-
-      - name: Remove generated data from Pages artifact
-        run: rm -rf docs/data
 
       - name: Copy chart library
         run: |
