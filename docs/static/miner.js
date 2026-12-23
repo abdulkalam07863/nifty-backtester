@@ -176,6 +176,8 @@
       o['m' + i + 'on'] = false; o['m' + i + 'tf'] = '1D';
       o['m' + i + 'p'] = 0; o['m' + i + 'lvl'] = [0, 0];
     }
+    // ST trail exits need the fast Supertrend entry filter for valid trailing fills.
+    if (o.exit === 'supertrend_trail') o.st1on = true;
     if (!o.st1on) { o.st1m = 0; o.st1p = 0; }
     else { if (!(o.st1m > 0)) o.st1m = 4.1; if (!(o.st1p > 0)) o.st1p = 10; }
     if (!o.st2on) { o.st2m = 0; o.st2p = 0; }
@@ -324,8 +326,8 @@
       return parts.join(' · ');
     }
     const parts = [p.timeframe, exitText(p.exit_mode), p.direction];
-    let st = 'ST ' + p.st1_mult + '/' + p.st1_period;
-    if (p.use_st2) st += ' + ' + p.st2_mult + '/' + p.st2_period;
+    let st = p.use_st1 ? ('ST ' + p.st1_mult + '/' + p.st1_period) : 'ST off';
+    if (p.use_st2) st += ' + ST ' + p.st2_mult + '/' + p.st2_period;
     parts.push(st);
     if (p.use_ema1 || p.use_ema2 || p.use_ema3) {
       const e = [];
