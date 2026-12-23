@@ -702,9 +702,15 @@
           const saved = window.NiftyMiner.getSaved();
           if (Array.isArray(saved) && saved.length && saved[0].params) {
             setFormParams(saved[0].params);
-            const range = defaultRange();
-            if ($('start')) $('start').value = range.start;
-            if ($('end')) $('end').value = range.end;
+            // Keep the mined strategy's own date range (clamped to available data)
+            // so the default result matches that strategy instead of a reset month.
+            const p = saved[0].params || {};
+            if ($('start') && p.start) {
+              $('start').value = (p.start < config.data_start) ? config.data_start : p.start;
+            }
+            if ($('end') && p.end) {
+              $('end').value = (p.end > config.data_end) ? config.data_end : p.end;
+            }
             bestLoaded = true;
           }
         } catch (e) { /* ignore */ }
