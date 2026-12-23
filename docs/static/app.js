@@ -679,7 +679,16 @@
       });
       updateDataControls();
       applyDefaults();
-      restoreAfterDataReload();
+      const reloaded = restoreAfterDataReload();
+      if (!reloaded && window.NiftyMiner && typeof window.NiftyMiner.getSaved === 'function') {
+        try {
+          if (typeof window.NiftyMiner.sortMinedByWinRate === 'function') window.NiftyMiner.sortMinedByWinRate();
+          const saved = window.NiftyMiner.getSaved();
+          if (Array.isArray(saved) && saved.length && saved[0].params) {
+            setFormParams(saved[0].params);
+          }
+        } catch (e) { /* ignore */ }
+      }
     } catch (err) {
       showError('Could not load app data index: ' + err.message);
       setStatus('Error', 'err');
