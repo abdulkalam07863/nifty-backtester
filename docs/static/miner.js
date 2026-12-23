@@ -5,16 +5,18 @@
 
   const $ = (id) => document.getElementById(id);
   const STORE_KEY = 'niftyMiner.v1';
-  const MAX_SAVED = 20;
   const BUDGET = 300;          // engine runs per press
   const RANDOM_N = 100;        // pure random runs before local search starts
   const TIME_LIMIT_MS = 90000; // hard stop for one press
   const RF_MIN = 1.1;          // minimum profit factor to save a set
 
   // ------------------------------------------------------------ search space
-  const TF = ['5m', '15m', '30m', '60m', '1D'];
+  const ENGINE_TF = (window.NiftyEngine && window.NiftyEngine.TIMEFRAMES) || [];
+  const TF = ENGINE_TF.length ? ENGINE_TF.slice() : ['1m', '2m', '3m', '5m', '10m', '15m', '30m', '60m', '1D'];
+  const STRATEGIES = ['supertrend', 'mtf_rsi'];
   const DIR = ['both', 'long', 'short'];
   const EXITS = ['fast', 'slow', 'supertrend_trail', 'atr_trail', 'candle_buffer'];
+  const ST1_ON = [true, false];
   const ST1_MULT = [2.0, 3.0, 3.5, 4.1, 5.0, 6.0, 7.5];
   const ST1_PERIOD = [7, 10, 14, 20, 28];
   const ST2_ON = [true, false];
@@ -29,15 +31,34 @@
   const TGT = [0, 30, 50, 75, 100, 150, 200]; // 0 = off
   const ATR_MULT = [1.5, 2.0, 2.5, 3.0, 4.0];
   const ATR_PERIOD = [10, 14, 21];
+  const MTF_ON = [true, false];
+  const MTF_TF = ['1D', '240m', '60m', '30m', '15m', '5m'];
+  const MTF_PERIOD = [7, 14, 21];
+  const MTF_LEVELS = [[50, 50], [55, 45], [60, 40], [62, 38], [65, 35]];
 
-  const GENOME_KEYS = ['tf', 'dir', 'exit', 'st1m', 'st1p', 'st2on', 'st2m', 'st2p',
-    'emaProfile', 'emaMode', 'rsiMode', 'rsiLevel', 'rsiP', 'sl', 'tgt', 'atrM', 'atrP'];
+  const MTF_SLOT_KEYS = [];
+  for (let i = 1; i <= 5; i++) {
+    MTF_SLOT_KEYS.push('m' + i + 'on', 'm' + i + 'tf', 'm' + i + 'p', 'm' + i + 'lvl');
+  }
+
+  const GENOME_KEYS = ['strategy', 'tf', 'dir', 'st1on', 'exit', 'st1m', 'st1p', 'st2on', 'st2m', 'st2p',
+    'emaProfile', 'emaMode', 'rsiMode', 'rsiLevel', 'rsiP', 'sl', 'tgt', 'atrM', 'atrP'].concat(MTF_SLOT_KEYS);
   const GENOME_DOMAINS = {
-    tf: TF, dir: DIR, exit: EXITS, st1m: ST1_MULT, st1p: ST1_PERIOD, st2on: ST2_ON,
-    st2m: ST2_MULT, st2p: ST2_PERIOD, emaProfile: EMA_PROFILES, emaMode: EMA_MODES,
+    strategy: STRATEGIES, tf: TF, dir: DIR, st1on: ST1_ON, exit: EXITS, st1m: ST1_MULT, st1p: ST1_PERIOD,
+    st2on: ST2_ON, st2m: ST2_MULT, st2p: ST2_PERIOD, emaProfile: EMA_PROFILES, emaMode: EMA_MODES,
     rsiMode: RSI_MODES, rsiLevel: RSI_LEVELS, rsiP: RSI_PERIOD, sl: SL, tgt: TGT,
     atrM: ATR_MULT, atrP: ATR_PERIOD,
   };
+  for (let i = 1; i <= 5; i++) {
+    GENOME_DOMAINS['m' + i + 'on'] = MTF_ON;
+    GENOME_DOMAINS['m' + i + 'tf'] = MTF_TF;
+    GENOME_DOMAINS['m' + i + 'p'] = MTF_PERIOD;
+    GENOME_DOMAINS['m' + i + 'lvl'] = MTF_LEVELS;
+  }
+
+  const SUPER_KEYS = ['tf', 'dir', 'st1on', 'exit', 'st1m', 'st1p', 'st2on', 'st2m', 'st2p',
+    'emaProfile', 'emaMode', 'rsiMode', 'rsiLevel', 'rsiP', 'sl', 'tgt', 'atrM', 'atrP'];
+  const MTF_KEYS = ['tf', 'dir', 'sl', 'tgt'].concat(MTF_SLOT_KEYS);
 
   let saved = loadSaved();
   let mining = false;
@@ -59,21 +80,69 @@
   function pick(arr, rnd) { return arr[Math.floor(rnd() * arr.length)]; }
   function rnd01() { return Math.random(); }
 
-  function randomGenome() {
-    const g = {};
-    for (const k of GENOME_KEYS) g[k] = pick(GENOME_DOMAINS[k], rnd01);
+  function defaultGenome(strategy) {
+    const g = {
+      strategy: strategy === 'mtf_rsi' ? 'mtf_rsi' : 'supertrend',
+      tf: '5m', dir: 'both', st1on: true, exit: 'fast',
+      st1m: 2, st1p: 10, st2on: false, st2m: 5.6, st2p: 10,
+      emaProfile: [9, 21, 50], emaMode: 'none',
+      rsiMode: 'off', rsiLevel: [50, 50], rsiP: 14,
+      sl: 0, tgt: 0, atrM: 2, atrP: 14,
+    };
+    for (let i = 1; i <= 5; i++) {
+      g['m' + i + 'on'] = i === 1;
+      g['m' + i + 'tf'] = i === 1 ? '1D' : '15m';
+      g['m' + i + 'p'] = 14;
+      g['m' + i + 'lvl'] = [50, 50];
+    }
     return g;
   }
 
+  function normalizeGenome(g) {
+    const base = defaultGenome(g && g.strategy);
+    const o = Object.assign({}, base, g || {});
+    if (!STRATEGIES.includes(o.strategy)) o.strategy = 'supertrend';
+    return o;
+  }
+
+  function activeKeys(g) {
+    return g.strategy === 'mtf_rsi' ? MTF_KEYS : SUPER_KEYS;
+  }
+
+  function randomGenomeFor(strategy) {
+    const g = defaultGenome(strategy);
+    for (const k of activeKeys(g)) g[k] = pick(GENOME_DOMAINS[k], rnd01);
+    if (g.strategy === 'mtf_rsi') {
+      let any = false;
+      for (let i = 1; i <= 5; i++) if (g['m' + i + 'on']) any = true;
+      if (!any) g.m1on = true;
+    }
+    return g;
+  }
+
+  function randomGenome() {
+    return randomGenomeFor(Math.random() < 0.5 ? 'supertrend' : 'mtf_rsi');
+  }
+
   function mutate(g) {
-    const out = Object.assign({}, g);
+    const cur = normalizeGenome(g);
+    if (Math.random() < 0.12) {
+      return randomGenomeFor(cur.strategy === 'supertrend' ? 'mtf_rsi' : 'supertrend');
+    }
+    const out = Object.assign({}, cur);
+    const keys = activeKeys(cur);
     const n = Math.random() < 0.75 ? 1 : 2;
     for (let i = 0; i < n; i++) {
-      const k = GENOME_KEYS[Math.floor(Math.random() * GENOME_KEYS.length)];
+      const k = keys[Math.floor(Math.random() * keys.length)];
       const dom = GENOME_DOMAINS[k];
       let v = pick(dom, rnd01);
       if (dom.length > 1 && v === out[k]) v = dom[(dom.indexOf(v) + 1) % dom.length];
       out[k] = v;
+    }
+    if (out.strategy === 'mtf_rsi') {
+      let any = false;
+      for (let i = 1; i <= 5; i++) if (out['m' + i + 'on']) any = true;
+      if (!any) out.m1on = true;
     }
     return out;
   }
@@ -81,16 +150,53 @@
   // Copy of a genome with every gene that does not affect the result set to a fixed value.
   // Two genomes that produce the same run get the same signature and are not saved twice.
   function canon(g) {
-    const o = Object.assign({}, g);
+    const o = normalizeGenome(g);
+    if (o.strategy === 'mtf_rsi') {
+      o.st1on = false; o.exit = 'fast'; o.st1m = 0; o.st1p = 0;
+      o.st2on = false; o.st2m = 0; o.st2p = 0;
+      o.emaProfile = [0, 0, 0]; o.emaMode = 'none';
+      o.rsiMode = 'off'; o.rsiLevel = [0, 0]; o.rsiP = 0;
+      o.atrM = 0; o.atrP = 0;
+      let any = false;
+      for (let i = 1; i <= 5; i++) if (o['m' + i + 'on']) any = true;
+      if (!any) o.m1on = true;
+      for (let i = 1; i <= 5; i++) {
+        if (!o['m' + i + 'on']) {
+          o['m' + i + 'tf'] = '1D'; o['m' + i + 'p'] = 0; o['m' + i + 'lvl'] = [0, 0];
+        } else {
+          if (!MTF_TF.includes(o['m' + i + 'tf'])) o['m' + i + 'tf'] = '1D';
+          if (!(o['m' + i + 'p'] >= 2)) o['m' + i + 'p'] = 14;
+          const lv = o['m' + i + 'lvl'];
+          if (!Array.isArray(lv) || (Number(lv[0]) === 0 && Number(lv[1]) === 0)) o['m' + i + 'lvl'] = [50, 50];
+        }
+      }
+      return o;
+    }
+    for (let i = 1; i <= 5; i++) {
+      o['m' + i + 'on'] = false; o['m' + i + 'tf'] = '1D';
+      o['m' + i + 'p'] = 0; o['m' + i + 'lvl'] = [0, 0];
+    }
+    if (!o.st1on) { o.st1m = 0; o.st1p = 0; }
+    else { if (!(o.st1m > 0)) o.st1m = 4.1; if (!(o.st1p > 0)) o.st1p = 10; }
     if (!o.st2on) { o.st2m = 0; o.st2p = 0; }
+    else { if (!(o.st2m > 0)) o.st2m = 5.6; if (!(o.st2p > 0)) o.st2p = 10; }
     if (o.exit !== 'atr_trail') { o.atrM = 0; o.atrP = 0; }
+    else { if (!(o.atrM > 0)) o.atrM = 2; if (!(o.atrP > 0)) o.atrP = 14; }
     if (o.exit === 'candle_buffer' && !(o.sl > 0)) o.sl = 25;
     if (o.rsiMode === 'off') { o.rsiLevel = [0, 0]; o.rsiP = 0; }
+    else {
+      if (!(o.rsiP > 0)) o.rsiP = 14;
+      const rl = o.rsiLevel;
+      if (!Array.isArray(rl) || (Number(rl[0]) === 0 && Number(rl[1]) === 0)) o.rsiLevel = [50, 50];
+    }
     const ep = o.emaProfile;
+    const epOk = Array.isArray(ep) && ep.some((x) => Number(x) > 0);
     if (o.emaMode === 'none') o.emaProfile = [0, 0, 0];
-    else if (o.emaMode === 'e1') o.emaProfile = [ep[0], 0, 0];
-    else if (o.emaMode === 'e2') o.emaProfile = [0, ep[1], 0];
-    else if (o.emaMode === 'e3') o.emaProfile = [0, 0, ep[2]];
+    else if (!epOk) o.emaProfile = [9, 21, 50];
+    else if (o.emaMode === 'e1') o.emaProfile = [ep[0] > 0 ? ep[0] : 9, 0, 0];
+    else if (o.emaMode === 'e2') o.emaProfile = [0, ep[1] > 0 ? ep[1] : 21, 0];
+    else if (o.emaMode === 'e3') o.emaProfile = [0, 0, ep[2] > 0 ? ep[2] : 50];
+    else if (!(ep[1] > 0 && ep[2] > 0)) o.emaProfile = [ep[0] > 0 ? ep[0] : 9, 21, 50];
     return o;
   }
 
@@ -100,39 +206,71 @@
   }
 
   function genomeToParams(g, base) {
+    const c = canon(g);
     const p = Object.assign({}, base);
-    p.strategy = 'supertrend';
-    p.timeframe = g.tf;
-    p.direction = g.dir;
-    p.exit_mode = g.exit;
+    p.strategy = c.strategy;
+    p.timeframe = c.tf;
+    p.direction = c.dir;
 
-    p.use_st1 = true;
-    p.st1_mult = g.st1m;
-    p.st1_period = g.st1p;
-    p.use_st2 = g.st2on;
-    p.st2_mult = g.st2m > 0 ? g.st2m : 5.6;
-    p.st2_period = g.st2p > 0 ? g.st2p : 10;
+    const baseSl = Number(base.sl_points) > 0 ? Number(base.sl_points) : 50;
+    const baseTgt = Number(base.target_points) > 0 ? Number(base.target_points) : 100;
 
-    const ep = g.emaProfile;
+    if (c.strategy === 'mtf_rsi') {
+      p.exit_mode = 'fast';
+      p.use_st1 = false;
+      p.st1_mult = Number(base.st1_mult) > 0 ? Number(base.st1_mult) : 4.1;
+      p.st1_period = Number(base.st1_period) > 0 ? Number(base.st1_period) : 10;
+      p.use_st2 = false;
+      p.st2_mult = Number(base.st2_mult) > 0 ? Number(base.st2_mult) : 5.6;
+      p.st2_period = Number(base.st2_period) > 0 ? Number(base.st2_period) : 10;
+      p.use_ema1 = false; p.use_ema2 = false; p.use_ema3 = false;
+      p.use_rsi_day = false; p.use_rsi_15 = false;
+      for (let i = 1; i <= 5; i++) {
+        const on = !!c['m' + i + 'on'];
+        const lv = c['m' + i + 'lvl'] || [50, 50];
+        p['mtf_rsi_use' + i] = on;
+        p['mtf_rsi_tf' + i] = on ? c['m' + i + 'tf'] : '1D';
+        p['mtf_rsi_period' + i] = on && c['m' + i + 'p'] > 0 ? c['m' + i + 'p'] : 14;
+        p['mtf_rsi_long' + i] = on ? lv[0] : 50;
+        p['mtf_rsi_short' + i] = on ? lv[1] : 50;
+      }
+      p.use_sl = c.sl > 0;
+      p.sl_points = c.sl > 0 ? c.sl : baseSl;
+      p.use_target = c.tgt > 0;
+      p.target_points = c.tgt > 0 ? c.tgt : baseTgt;
+      p.atr_trail_period = Number(base.atr_trail_period) > 0 ? Number(base.atr_trail_period) : 14;
+      p.atr_trail_mult = Number(base.atr_trail_mult) > 0 ? Number(base.atr_trail_mult) : 2.0;
+      return p;
+    }
+
+    p.exit_mode = c.exit;
+    p.use_st1 = c.st1on !== false;
+    p.st1_mult = c.st1on && c.st1m > 0 ? c.st1m : (Number(base.st1_mult) > 0 ? Number(base.st1_mult) : 4.1);
+    p.st1_period = c.st1on && c.st1p > 0 ? c.st1p : (Number(base.st1_period) > 0 ? Number(base.st1_period) : 10);
+    p.use_st2 = !!c.st2on;
+    p.st2_mult = c.st2on && c.st2m > 0 ? c.st2m : (Number(base.st2_mult) > 0 ? Number(base.st2_mult) : 5.6);
+    p.st2_period = c.st2on && c.st2p > 0 ? c.st2p : (Number(base.st2_period) > 0 ? Number(base.st2_period) : 10);
+
+    const ep = c.emaProfile;
     p.ema1 = Math.max(1, ep[0]); p.ema2 = Math.max(1, ep[1]); p.ema3 = Math.max(1, ep[2]);
-    p.use_ema1 = g.emaMode === 'all' || g.emaMode === 'e1';
-    p.use_ema2 = g.emaMode === 'all' || g.emaMode === 'e2';
-    p.use_ema3 = g.emaMode === 'all' || g.emaMode === 'e3';
+    p.use_ema1 = c.emaMode === 'all' || c.emaMode === 'e1';
+    p.use_ema2 = c.emaMode === 'all' || c.emaMode === 'e2';
+    p.use_ema3 = c.emaMode === 'all' || c.emaMode === 'e3';
 
-    const rl = g.rsiLevel;
-    p.rsi_period = g.rsiP > 0 ? g.rsiP : 14;
-    p.use_rsi_day = g.rsiMode !== 'off';
-    p.use_rsi_15 = g.rsiMode === 'both';
+    const rl = c.rsiLevel;
+    p.rsi_period = c.rsiP > 0 ? c.rsiP : 14;
+    p.use_rsi_day = c.rsiMode !== 'off';
+    p.use_rsi_15 = c.rsiMode === 'both';
     p.rsi_day_long = rl[0]; p.rsi_day_short = rl[1];
     p.rsi_15_long = rl[0]; p.rsi_15_short = rl[1];
 
-    const isCandle = g.exit === 'candle_buffer';
-    p.use_sl = g.sl > 0;
-    p.sl_points = g.sl > 0 ? g.sl : (isCandle ? 25 : (Number(base.sl_points) > 0 ? Number(base.sl_points) : 50));
-    p.use_target = g.tgt > 0;
-    p.target_points = g.tgt > 0 ? g.tgt : (Number(base.target_points) > 0 ? Number(base.target_points) : 100);
-    p.atr_trail_period = g.atrP > 0 ? g.atrP : 14;
-    p.atr_trail_mult = g.atrM > 0 ? g.atrM : 2.0;
+    const isCandle = c.exit === 'candle_buffer';
+    p.use_sl = c.sl > 0;
+    p.sl_points = c.sl > 0 ? c.sl : (isCandle ? 25 : baseSl);
+    p.use_target = c.tgt > 0;
+    p.target_points = c.tgt > 0 ? c.tgt : baseTgt;
+    p.atr_trail_period = c.atrP > 0 ? c.atrP : 14;
+    p.atr_trail_mult = c.atrM > 0 ? c.atrM : 2.0;
     return p;
   }
 
@@ -172,6 +310,19 @@
   }
 
   function summarize(p) {
+    if (p.strategy === 'mtf_rsi') {
+      const parts = [p.timeframe, 'MTF RSI', p.direction];
+      const f = [];
+      for (let i = 1; i <= 5; i++) {
+        if (!p['mtf_rsi_use' + i]) continue;
+        f.push('RSI' + p['mtf_rsi_period' + i] + ' ' + p['mtf_rsi_tf' + i] +
+          ' >' + p['mtf_rsi_long' + i] + '/<' + p['mtf_rsi_short' + i]);
+      }
+      if (f.length) parts.push(f.join(' + '));
+      if (p.use_sl) parts.push('SL ' + p.sl_points);
+      if (p.use_target) parts.push('target ' + p.target_points);
+      return parts.join(' · ');
+    }
     const parts = [p.timeframe, exitText(p.exit_mode), p.direction];
     let st = 'ST ' + p.st1_mult + '/' + p.st1_period;
     if (p.use_st2) st += ' + ' + p.st2_mult + '/' + p.st2_period;
@@ -218,6 +369,55 @@
   }
   function signCls(v) { return Number(v) > 0 ? 'pos' : (Number(v) < 0 ? 'neg' : 'neutral'); }
 
+  // ------------------------------------------------------------ CSV
+  function csvCell(v) {
+    if (v === null || v === undefined) return '';
+    const s = String(v);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+
+  function savedCsv() {
+    if (!saved.length) return '';
+    const headers = ['rank', 'summary', 'strategy', 'timeframe', 'start', 'end',
+      'trades', 'win_rate_pct', 'profit_factor', 'return_pct', 'net_pnl',
+      'cagr_pct', 'max_drawdown_pct', 'avg_trade', 'wins', 'losses', 'buy_hold_pct',
+      'saved_at'];
+    const seen = new Set(headers);
+    const paramKeys = [];
+    saved.forEach((e) => {
+      Object.keys(e.params || {}).forEach((k) => {
+        if (!seen.has(k)) { seen.add(k); paramKeys.push(k); }
+      });
+    });
+    headers.push(...paramKeys);
+    const rows = [headers.map(csvCell).join(',')];
+    saved.forEach((e, i) => {
+      const p = e.params || {};
+      const s = e.stats || {};
+      rows.push([
+        i + 1, e.summary, p.strategy || 'supertrend', p.timeframe || '', p.start || '', p.end || '',
+        s.trades, s.win_rate, s.profit_factor, s.return_pct, s.net_pnl,
+        s.cagr_pct, s.max_drawdown_pct, s.avg_trade, s.wins, s.losses, s.buy_hold_pct,
+        e.ts ? new Date(e.ts).toISOString() : '',
+      ].concat(paramKeys.map((k) => p[k])).map(csvCell).join(','));
+    });
+    return rows.join('\r\n') + '\r\n';
+  }
+
+  function downloadSavedCsv() {
+    const csv = savedCsv();
+    if (!csv) return;
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'nifty_mined_strategies_' + new Date().toISOString().slice(0, 10) + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
   // ------------------------------------------------------------ render
   function setMineStatus(text) {
     const el = $('mineStatus');
@@ -229,6 +429,7 @@
     if (!tbody) return;
     tbody.innerHTML = '';
     $('mineClearBtn').disabled = saved.length === 0;
+    if ($('mineDownloadBtn')) $('mineDownloadBtn').disabled = saved.length === 0;
     const best = saved[0];
     $('mineSummary').textContent = saved.length
       ? saved.length + ' saved set' + (saved.length > 1 ? 's' : '') +
@@ -311,7 +512,6 @@
       saved.push(entry);
     }
     saved.sort((a, b) => b.score - a.score);
-    if (saved.length > MAX_SAVED) saved.length = MAX_SAVED;
     persist();
     return true;
   }
@@ -340,7 +540,7 @@
 
     // Seed local search with the genomes already saved (unless nothing is saved).
     for (const e of saved) {
-      if (e.genome && parents.length < 5) parents.push({ genome: e.genome, score: e.score, qualifies: true });
+      if (e.genome && parents.length < 8) parents.push({ genome: normalizeGenome(e.genome), score: e.score, qualifies: true });
     }
 
     function note(cand) {
@@ -389,7 +589,7 @@
       if (top.length > 8) top.length = 8;
     };
 
-    // Phase 1: random search across the space.
+    // Phase 1: random search across the space (both strategies and all parameters).
     for (let i = 0; i < RANDOM_N && !stopRequested; i++) {
       const c = await evaluate(randomGenome());
       pushTop(c);
@@ -438,6 +638,7 @@
     if (!$('mineBtn')) return;
     $('mineBtn').addEventListener('click', runMining);
     $('mineStopBtn').addEventListener('click', () => { stopRequested = true; setMineStatus('Stopping after the current run…'); });
+    if ($('mineDownloadBtn')) $('mineDownloadBtn').addEventListener('click', downloadSavedCsv);
     $('mineClearBtn').addEventListener('click', () => {
       if (!saved.length) return;
       if (typeof window.confirm === 'function' && !window.confirm('Remove all ' + saved.length + ' saved mined strategies?')) return;
@@ -451,7 +652,11 @@
     run: runMining,
     getSaved: () => saved.slice(),
     clear: () => { saved = []; persist(); renderSaved(false); },
-    _internals: { genomeToParams: genomeToParams, summarize: summarize, scoreOf: scoreOf, qualifies: qualifies, randomGenome: randomGenome, mutate: mutate, sigOf: sigOf },
+    downloadCsv: downloadSavedCsv,
+    _internals: {
+      genomeToParams: genomeToParams, summarize: summarize, scoreOf: scoreOf, qualifies: qualifies,
+      randomGenome: randomGenome, mutate: mutate, sigOf: sigOf, savedCsv: savedCsv,
+    },
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
