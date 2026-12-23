@@ -9,7 +9,7 @@
   let currentObservers = [];
 
   const FIELD_IDS = [
-    'strategy', 'timeframe', 'direction', 'start', 'end', 'exit_mode',
+    'strategy', 'indicator_mode', 'timeframe', 'direction', 'start', 'end', 'exit_mode',
     'st1_mult', 'st1_period', 'st2_mult', 'st2_period',
     'ema1', 'ema2', 'ema3', 'rsi_period',
     'rsi_day_long', 'rsi_day_short', 'rsi_15_long', 'rsi_15_short',
@@ -158,6 +158,20 @@
     const hint = $('presetHint');
     if (hint) hint.textContent = preset && preset.description ? preset.description : '';
     updateDisabledInputs();
+  }
+
+  function applyIndicatorMode(mode) {
+    const m = String(mode || 'mixed').toLowerCase();
+    const stOn = m === 'supertrend' || m === 'mixed';
+    const emaOn = m === 'ema' || m === 'mixed';
+    const rsiOn = m === 'rsi' || m === 'mixed';
+    const st1 = $('use_st1'); if (st1) st1.checked = stOn;
+    const st2 = $('use_st2'); if (st2) st2.checked = stOn && m === 'mixed';
+    if (m === 'supertrend') { if (st2) st2.checked = true; }
+    ['use_ema1', 'use_ema2', 'use_ema3'].forEach((id) => { const el = $(id); if (el) el.checked = emaOn; });
+    const rd = $('use_rsi_day'); if (rd) rd.checked = rsiOn;
+    const r15 = $('use_rsi_15'); if (r15) r15.checked = rsiOn && m === 'mixed';
+    if (m === 'rsi') { if (r15) r15.checked = true; }
   }
 
   function updateDisabledInputs() {
@@ -708,6 +722,8 @@
       $(id).addEventListener('change', updateDisabledInputs);
     });
     $('exit_mode').addEventListener('change', updateDisabledInputs);
+    const imEl = $('indicator_mode');
+    if (imEl) imEl.addEventListener('change', () => { applyIndicatorMode(imEl.value); updateDisabledInputs(); });
     for (let i = 1; i <= 5; i++) {
       const el = $('mtf_rsi_use' + i);
       if (el) el.addEventListener('change', updateDisabledInputs);

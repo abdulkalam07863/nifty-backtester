@@ -54,6 +54,7 @@ DEFAULTS = {
     'start': '2026-11-02',
     'end': '2026-12-18',
     'strategy': 'supertrend',     # supertrend | triple_ema | heikin_ashi_adx_rsi
+    'indicator_mode': 'mixed',    # rsi | supertrend | ema | mixed
     'direction': 'both',          # both | long | short
     'exit_mode': 'fast',          # fast | slow | supertrend_trail | atr_trail | candle_buffer
     'st1_mult': 4.1,

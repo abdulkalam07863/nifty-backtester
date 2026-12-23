@@ -13,7 +13,7 @@
 
   const DEFAULTS = {
     timeframe: '15m', start: '2025-07-01', end: '2026-12-18',
-    strategy: 'supertrend', direction: 'both', exit_mode: 'fast',
+    strategy: 'supertrend', indicator_mode: 'mixed', direction: 'both', exit_mode: 'fast',
     st1_mult: 4.1, st1_period: 10, st2_mult: 5.6, st2_period: 10,
     ema1: 20, ema2: 50, ema3: 100, rsi_period: 14,
     rsi_day_long: 50.0, rsi_day_short: 50.0, rsi_15_long: 50.0, rsi_15_short: 50.0,

@@ -17,15 +17,15 @@
   const DIR = ['both', 'long', 'short'];
   const EXITS = ['fast', 'slow', 'supertrend_trail', 'atr_trail', 'candle_buffer'];
   const ST1_ON = [true, false];
-  const ST1_MULT = [2.0, 3.0, 3.5, 4.1, 5.0, 6.0, 7.5];
-  const ST1_PERIOD = [7, 10, 14, 20, 28];
+  const ST1_MULT = [1.5, 2.0, 2.5, 3.0, 3.5, 4.1, 5.0, 6.0, 7.5];
+  const ST1_PERIOD = [5, 7, 10, 14, 20, 28];
   const ST2_ON = [true, false];
   const ST2_MULT = [3.0, 4.5, 5.6, 7.0, 8.5];
   const ST2_PERIOD = [10, 14, 20];
-  const EMA_PROFILES = [[9, 21, 50], [20, 50, 100], [5, 13, 26], [13, 34, 89], [10, 20, 50], [50, 100, 200]];
+  const EMA_PROFILES = [[9, 21, 50], [20, 50, 100], [5, 13, 26], [13, 34, 89], [10, 20, 50], [50, 100, 200], [8, 21, 55], [13, 50, 200]];
   const EMA_MODES = ['all', 'e1', 'e2', 'e3', 'none'];
   const RSI_MODES = ['off', 'day', 'both'];
-  const RSI_LEVELS = [[50, 50], [55, 45], [60, 40], [62, 38], [65, 35]];
+  const RSI_LEVELS = [[50, 50], [52, 48], [55, 45], [58, 42], [60, 40], [62, 38], [65, 35]];
   const RSI_PERIOD = [7, 14, 21];
   const SL = [0, 20, 30, 50, 75, 100];       // 0 = off
   const TGT = [0, 30, 50, 75, 100, 150, 200]; // 0 = off
@@ -63,6 +63,7 @@
   let saved = [];
   let currentUserId = null;
   let winRateThreshold = 0;
+  let currentMineMode = 'mixed';
   let mining = false;
   let stopRequested = false;
 
@@ -139,36 +140,91 @@
     return o;
   }
 
+  const MODE_KEYS = {
+    mixed: SUPER_KEYS,
+    supertrend: ['tf', 'dir', 'st1on', 'exit', 'st1m', 'st1p', 'st2on', 'st2m', 'st2p', 'sl', 'tgt', 'atrM', 'atrP'],
+    ema: ['tf', 'dir', 'emaProfile', 'emaMode', 'sl', 'tgt'],
+    rsi: ['tf', 'dir', 'rsiMode', 'rsiLevelDay', 'rsiLevel15', 'rsiP', 'sl', 'tgt'],
+  };
+  function modeKeys(mode) {
+    const m = String(mode || 'mixed').toLowerCase();
+    return MODE_KEYS[m] || SUPER_KEYS;
+  }
   function activeKeys(g) {
-    return g.strategy === 'mtf_rsi' ? MTF_KEYS : SUPER_KEYS;
+    if (g.strategy === 'mtf_rsi') return MTF_KEYS;
+    return modeKeys(currentMineMode);
   }
 
-  function randomGenomeFor(strategy) {
+  function domainFor(mode, key) {
+    const m = String(mode || 'mixed').toLowerCase();
+    if (key === 'rsiMode') {
+      if (m === 'rsi') return ['day', 'both'];
+      if (m === 'supertrend' || m === 'ema') return ['off'];
+      return RSI_MODES;
+    }
+    if (key === 'emaMode') {
+      if (m === 'ema') return ['all', 'e1', 'e2', 'e3'];
+      if (m === 'supertrend' || m === 'rsi') return ['none'];
+      return EMA_MODES;
+    }
+    if (key === 'st1on') {
+      if (m === 'ema' || m === 'rsi') return [false];
+      return ST1_ON;
+    }
+    if (key === 'st2on') {
+      if (m === 'ema' || m === 'rsi') return [false];
+      return ST2_ON;
+    }
+    return GENOME_DOMAINS[key];
+  }
+
+  function randomGenomeFor(strategy, mode) {
+    const m = (strategy === 'mtf_rsi') ? 'mixed' : (mode || currentMineMode || 'mixed');
     const g = defaultGenome(strategy);
-    for (const k of activeKeys(g)) g[k] = pick(GENOME_DOMAINS[k], rnd01);
+    if (strategy === 'supertrend') {
+      // fix non-active family genes to off defaults first
+      if (m === 'rsi' || m === 'ema' || m === 'supertrend') {
+        if (m !== 'supertrend') { g.st1on = false; g.st2on = false; }
+        if (m !== 'ema') { g.emaMode = 'none'; }
+        if (m !== 'rsi') { g.rsiMode = 'off'; }
+      }
+      const keys = modeKeys(m);
+      for (const k of keys) {
+        const dom = domainFor(m, k);
+        if (dom) g[k] = pick(dom, rnd01);
+      }
+    } else {
+      for (const k of MTF_KEYS) g[k] = pick(GENOME_DOMAINS[k], rnd01);
+    }
     if (g.strategy === 'mtf_rsi') {
       let any = false;
       for (let i = 1; i <= 5; i++) if (g['m' + i + 'on']) any = true;
       if (!any) g.m1on = true;
     }
+    if (g.strategy === 'supertrend') {
+      if (m === 'supertrend' && !g.st1on && !g.st2on) g.st1on = true;
+      if (m === 'ema' && (g.emaMode === 'none')) g.emaMode = 'all';
+      if (m === 'rsi' && (g.rsiMode === 'off')) g.rsiMode = 'day';
+    }
     return g;
   }
 
   function randomGenome() {
-    return randomGenomeFor(Math.random() < 0.5 ? 'supertrend' : 'mtf_rsi');
+    return randomGenomeFor(Math.random() < 0.5 ? 'supertrend' : 'mtf_rsi', currentMineMode);
   }
 
   function mutate(g) {
     const cur = normalizeGenome(g);
+    const mode = currentMineMode;
     if (Math.random() < 0.12) {
-      return randomGenomeFor(cur.strategy === 'supertrend' ? 'mtf_rsi' : 'supertrend');
+      return randomGenomeFor(cur.strategy === 'supertrend' ? 'mtf_rsi' : 'supertrend', mode);
     }
     const out = Object.assign({}, cur);
-    const keys = activeKeys(cur);
+    const keys = (cur.strategy === 'mtf_rsi') ? MTF_KEYS : modeKeys(mode);
     const n = Math.random() < 0.75 ? 1 : 2;
     for (let i = 0; i < n; i++) {
       const k = keys[Math.floor(Math.random() * keys.length)];
-      const dom = GENOME_DOMAINS[k];
+      const dom = domainFor(mode, k);
       let v = pick(dom, rnd01);
       if (dom.length > 1 && v === out[k]) v = dom[(dom.indexOf(v) + 1) % dom.length];
       out[k] = v;
@@ -177,13 +233,24 @@
       let any = false;
       for (let i = 1; i <= 5; i++) if (out['m' + i + 'on']) any = true;
       if (!any) out.m1on = true;
+    } else {
+      // keep non-active family genes off according to mode
+      if (mode === 'rsi' || mode === 'ema' || mode === 'supertrend') {
+        if (mode !== 'supertrend') { out.st1on = false; out.st2on = false; }
+        if (mode !== 'ema') { out.emaMode = 'none'; }
+        if (mode !== 'rsi') { out.rsiMode = 'off'; }
+      }
+      if (mode === 'rsi' && out.rsiMode === 'off') out.rsiMode = 'day';
+      if (mode === 'ema' && out.emaMode === 'none') out.emaMode = 'all';
+      if (mode === 'supertrend' && !out.st1on && !out.st2on) out.st1on = true;
     }
     return out;
   }
 
   // Copy of a genome with every gene that does not affect the result set to a fixed value.
   // Two genomes that produce the same run get the same signature and are not saved twice.
-  function canon(g) {
+  function canon(g, mode) {
+    const m = String(mode || currentMineMode || 'mixed').toLowerCase();
     const o = normalizeGenome(g);
     if (o.strategy === 'mtf_rsi') {
       o.st1on = false; o.exit = 'fast'; o.st1m = 0; o.st1p = 0;
@@ -210,6 +277,13 @@
       o['m' + i + 'on'] = false; o['m' + i + 'tf'] = '1D';
       o['m' + i + 'p'] = 0; o['m' + i + 'lvl'] = [0, 0];
     }
+    // Indicator-mode overrides: keep only the selected family active.
+    if (m === 'rsi' || m === 'ema') { o.st1on = false; o.st2on = false; }
+    if (m === 'supertrend' || m === 'rsi') { o.emaMode = 'none'; }
+    if (m === 'supertrend' || m === 'ema') { o.rsiMode = 'off'; }
+    if (m === 'rsi' && o.rsiMode === 'off') o.rsiMode = 'day';
+    if (m === 'ema' && o.emaMode === 'none') o.emaMode = 'all';
+    if (m === 'supertrend' && !o.st1on && !o.st2on) o.st1on = true;
     // ST trail exits need the fast Supertrend entry filter for valid trailing fills.
     if (o.exit === 'supertrend_trail') o.st1on = true;
     if (!o.st1on) { o.st1m = 0; o.st1p = 0; }
@@ -239,12 +313,13 @@
   }
 
   function sigOf(g) {
-    const c = canon(g);
+    const c = canon(g, currentMineMode);
     return GENOME_KEYS.map((k) => String(c[k])).join('|');
   }
 
-  function genomeToParams(g, base) {
-    const c = canon(g);
+  function genomeToParams(g, base, mode) {
+    const m = String(mode || (base && base.indicator_mode) || currentMineMode || 'mixed').toLowerCase();
+    const c = canon(g, m);
     const p = Object.assign({}, base);
     p.strategy = c.strategy;
     p.timeframe = c.tf;
@@ -278,6 +353,12 @@
       p.target_points = c.tgt > 0 ? c.tgt : baseTgt;
       p.atr_trail_period = Number(base.atr_trail_period) > 0 ? Number(base.atr_trail_period) : 14;
       p.atr_trail_mult = Number(base.atr_trail_mult) > 0 ? Number(base.atr_trail_mult) : 2.0;
+      p.indicator_mode = m;
+      if (m === 'rsi' || m === 'ema' || m === 'supertrend') {
+        if (m !== 'supertrend') { p.use_st1 = false; p.use_st2 = false; }
+        if (m !== 'ema') { p.use_ema1 = false; p.use_ema2 = false; p.use_ema3 = false; }
+        if (m !== 'rsi') { p.use_rsi_day = false; p.use_rsi_15 = false; }
+      }
       return p;
     }
 
@@ -310,6 +391,12 @@
     p.target_points = c.tgt > 0 ? c.tgt : baseTgt;
     p.atr_trail_period = c.atrP > 0 ? c.atrP : 14;
     p.atr_trail_mult = c.atrM > 0 ? c.atrM : 2.0;
+    p.indicator_mode = m;
+    if (m === 'rsi' || m === 'ema' || m === 'supertrend') {
+      if (m !== 'supertrend') { p.use_st1 = false; p.use_st2 = false; }
+      if (m !== 'ema') { p.use_ema1 = false; p.use_ema2 = false; p.use_ema3 = false; }
+      if (m !== 'rsi') { p.use_rsi_day = false; p.use_rsi_15 = false; }
+    }
     return p;
   }
 
@@ -626,7 +713,7 @@
   function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
   function addToSaved(cand, base) {
-    const id = sigOf(cand.genome) + '@' + base.start + '..' + base.end;
+    const id = sigOf(cand.genome) + '#' + currentMineMode + '@' + base.start + '..' + base.end;
     const entry = {
       id: id, ts: Date.now(), score: cand.score,
       params: cand.params, genome: cand.genome, summary: summarize(cand.params),
@@ -649,6 +736,7 @@
     const app = window.NiftyApp;
     if (!app || !app.getParams) { setMineStatus('App is still loading. Try again in a second.'); return; }
     const base = app.getParams();
+    currentMineMode = String(base.indicator_mode || 'mixed').toLowerCase();
     if (!base.start || !base.end) { setMineStatus('Set the From and To dates first.'); return; }
     if (base.start > base.end) { setMineStatus('From date must be on or before To date.'); return; }
     if (Number(base.capital) <= 0 || Number(base.qty) <= 0) { setMineStatus('Set a positive capital and lots first.'); return; }
@@ -679,14 +767,14 @@
     }
 
     async function evaluate(genome) {
-      genome = canon(genome);
+      genome = canon(genome, currentMineMode);
       const sig = sigOf(genome);
       if (seen.has(sig)) return null;
       seen.add(sig);
       evals++;
       let res;
       try {
-        res = await window.NiftyEngine.run(genomeToParams(genome, base));
+        res = await window.NiftyEngine.run(genomeToParams(genome, base, currentMineMode));
       } catch (err) {
         errors++;
         return null;
