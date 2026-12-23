@@ -438,6 +438,7 @@
     $('mineClearBtn').disabled = saved.length === 0;
     if ($('mineDownloadBtn')) $('mineDownloadBtn').disabled = saved.length === 0;
     if ($('mineSortWinRateBtn')) $('mineSortWinRateBtn').disabled = saved.length === 0;
+    if ($('mineSortReturnBtn')) $('mineSortReturnBtn').disabled = saved.length === 0;
     if ($('mineClearFilterBtn')) $('mineClearFilterBtn').disabled = winRateThreshold === 0;
     const best = saved[0];
     const visible = saved.filter((e) => Number((e.stats && e.stats.win_rate) || 0) >= winRateThreshold);
@@ -530,6 +531,32 @@
   const sortByHighestWinRate = sortMinedByWinRate;
   const sortSavedByWinRate = sortMinedByWinRate;
 
+  // Sort the saved mined strategies by highest return %.
+  function sortMinedByReturn() {
+    saved.sort((a, b) => {
+      const ra = Number((a && a.stats && a.stats.return_pct) || 0);
+      const rb = Number((b && b.stats && b.stats.return_pct) || 0);
+      if (rb !== ra) return rb - ra;
+      const wa = Number((a && a.stats && a.stats.win_rate) || 0);
+      const wb = Number((b && b.stats && b.stats.win_rate) || 0);
+      if (wb !== wa) return wb - wa;
+      const sa = Number((a && a.score) || 0);
+      const sb = Number((b && b.score) || 0);
+      if (sb !== sa) return sb - sa;
+      const ta = Number((a && a.stats && a.stats.trades) || 0);
+      const tb = Number((b && b.stats && b.stats.trades) || 0);
+      return tb - ta;
+    });
+    persist();
+    renderSaved(false);
+    return saved.slice();
+  }
+  const sortByReturn = sortMinedByReturn;
+  const sortByHighestReturn = sortMinedByReturn;
+  const sortSavedByReturn = sortMinedByReturn;
+  const sortMinedByHighestReturn = sortMinedByReturn;
+  const sortMinedStrategiesByReturn = sortMinedByReturn;
+
   function filterMinedByWinRate(threshold) {
     const n = Number(threshold);
     winRateThreshold = Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 0;
@@ -548,6 +575,9 @@
     const key = String(sortBy || '').toLowerCase();
     if (key === 'win_rate' || key === 'winrate' || key === 'win' || key === 'highest_winrate' || key === 'highest_win_rate') {
       return sortMinedByWinRate();
+    }
+    if (key === 'return' || key === 'return_pct' || key === 'return%' || key === 'highest_return' || key === 'highest_return_pct') {
+      return sortMinedByReturn();
     }
     return saved.slice();
   }
@@ -706,6 +736,7 @@
     $('mineStopBtn').addEventListener('click', () => { stopRequested = true; setMineStatus('Stopping after the current run…'); });
     if ($('mineDownloadBtn')) $('mineDownloadBtn').addEventListener('click', downloadSavedCsv);
     if ($('mineSortWinRateBtn')) $('mineSortWinRateBtn').addEventListener('click', () => { sortMinedByWinRate(); setMineStatus('Sorted mined strategies by highest win rate.'); });
+    if ($('mineSortReturnBtn')) $('mineSortReturnBtn').addEventListener('click', () => { sortMinedByReturn(); setMineStatus('Sorted mined strategies by highest return.'); });
     if ($('mineFilterWinRateBtn')) $('mineFilterWinRateBtn').addEventListener('click', () => {
       const v = $('mineMinWinRate') ? $('mineMinWinRate').value : 0;
       const out = filterMinedByWinRate(v);
@@ -735,6 +766,12 @@
     sortMinedByHighestWinRate: sortMinedByWinRate,
     sortSavedByWinRate: sortMinedByWinRate,
     sortByHighestWinRate: sortMinedByWinRate,
+    sortByReturn: sortByReturn,
+    sortMinedByReturn: sortMinedByReturn,
+    sortMinedStrategiesByReturn: sortMinedByReturn,
+    sortMinedByHighestReturn: sortMinedByReturn,
+    sortSavedByReturn: sortMinedByReturn,
+    sortByHighestReturn: sortMinedByReturn,
     sortMinedStrategies: sortMinedStrategies,
     filterMinedByWinRate: filterMinedByWinRate,
     clearWinRateFilter: clearWinRateFilter,
@@ -752,6 +789,12 @@
     window.NiftyApp.sortMinedByHighestWinRate = sortMinedByWinRate;
     window.NiftyApp.sortSavedByWinRate = sortMinedByWinRate;
     window.NiftyApp.sortByHighestWinRate = sortMinedByWinRate;
+    window.NiftyApp.sortByReturn = sortByReturn;
+    window.NiftyApp.sortMinedByReturn = sortMinedByReturn;
+    window.NiftyApp.sortMinedStrategiesByReturn = sortMinedByReturn;
+    window.NiftyApp.sortMinedByHighestReturn = sortMinedByReturn;
+    window.NiftyApp.sortSavedByReturn = sortMinedByReturn;
+    window.NiftyApp.sortByHighestReturn = sortMinedByReturn;
     window.NiftyApp.sortMinedStrategies = sortMinedStrategies;
     window.NiftyApp.filterMinedByWinRate = filterMinedByWinRate;
     window.NiftyApp.clearWinRateFilter = clearWinRateFilter;

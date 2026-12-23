@@ -709,6 +709,12 @@
     }
     return null;
   }
+  function sortMinedByReturn() {
+    if (window.NiftyMiner && typeof window.NiftyMiner.sortMinedByReturn === 'function') {
+      return window.NiftyMiner.sortMinedByReturn();
+    }
+    return null;
+  }
 
   window.NiftyApp = {
     getParams: collectParams,
@@ -721,6 +727,12 @@
     sortMinedByHighestWinRate: sortMinedByWinRate,
     sortSavedByWinRate: sortMinedByWinRate,
     sortByHighestWinRate: sortMinedByWinRate,
+    sortByReturn: sortMinedByReturn,
+    sortMinedByReturn: sortMinedByReturn,
+    sortMinedStrategiesByReturn: sortMinedByReturn,
+    sortMinedByHighestReturn: sortMinedByReturn,
+    sortSavedByReturn: sortMinedByReturn,
+    sortByHighestReturn: sortMinedByReturn,
     sortMinedStrategies: function (sortBy) {
       if (window.NiftyMiner && typeof window.NiftyMiner.sortMinedStrategies === 'function') {
         return window.NiftyMiner.sortMinedStrategies(sortBy);
