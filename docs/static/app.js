@@ -667,6 +667,7 @@
   async function init() {
     if (initStarted) return;
     initStarted = true;
+    let bestLoaded = false;
     try {
       config = await window.NiftyAuth.fetchMeta();
       const tfSel = $('timeframe');
@@ -686,6 +687,10 @@
           const saved = window.NiftyMiner.getSaved();
           if (Array.isArray(saved) && saved.length && saved[0].params) {
             setFormParams(saved[0].params);
+            const range = defaultRange();
+            if ($('start')) $('start').value = range.start;
+            if ($('end')) $('end').value = range.end;
+            bestLoaded = true;
           }
         } catch (e) { /* ignore */ }
       }
@@ -709,6 +714,10 @@
 
     startDataWatch();
     await runBacktest();
+    if (bestLoaded) {
+      const meta = $('metaLine');
+      if (meta && meta.textContent.indexOf('Best saved strategy') < 0) meta.textContent += ' · Best saved strategy';
+    }
   }
 
   // Expose a small API so the strategy miner can read and load parameter sets.
