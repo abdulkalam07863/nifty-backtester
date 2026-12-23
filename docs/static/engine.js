@@ -1337,8 +1337,8 @@
         if (exitPx === null && p.exit_mode === 'supertrend_trail') {
           const line = lFast[i];
           if (Number.isFinite(line)) {
-            if (long && l[i] <= line) { exitPx = line; reason = 'supertrend_trail'; }
-            else if (!long && h[i] >= line) { exitPx = line; reason = 'supertrend_trail'; }
+            if (long && l[i] <= line) { exitPx = Math.min(line, h[i]); reason = 'supertrend_trail'; }
+            else if (!long && h[i] >= line) { exitPx = Math.max(line, l[i]); reason = 'supertrend_trail'; }
           }
         }
         if (exitPx === null && p.exit_mode === 'atr_trail' && atrTrail) {

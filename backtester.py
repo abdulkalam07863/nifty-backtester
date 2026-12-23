@@ -645,10 +645,10 @@ class BacktestEngine:
                     line = l_fast[i]
                     if np.isfinite(line):
                         if long and l[i] <= line:
-                            exit_px = float(line)
+                            exit_px = float(min(line, h[i]))
                             reason = 'supertrend_trail'
                         elif (not long) and h[i] >= line:
-                            exit_px = float(line)
+                            exit_px = float(max(line, l[i]))
                             reason = 'supertrend_trail'
                 if exit_px is None and p['exit_mode'] == 'atr_trail' and atr_trail is not None:
                     a = float(atr_trail[i])
