@@ -13,9 +13,11 @@ little-endian records:
 The browser engine reads these files directly. OHLC prices are stored as integer
 paise so 2-decimal prices are exact.
 """
+import calendar
 import json
 import os
 import sys
+from datetime import date, datetime, timezone
 
 import numpy as np
 
@@ -31,18 +33,50 @@ def wall_epoch(series) -> np.ndarray:
     return series.to_numpy().astype('datetime64[s]').astype('int64').astype(np.int32)
 
 
+def data_path() -> str:
+    """Use the newest merged 1-minute parquet written by scripts/build_nifty_1min.py."""
+    env = os.environ.get('NIFTY_1MIN_PATH')
+    if env and os.path.exists(env):
+        return env
+    full = os.path.join(ROOT, 'output', 'nifty_1min_2007_2026.parquet')
+    if os.path.exists(full):
+        return full
+    return os.path.join(ROOT, 'output', 'nifty_1min_2026_11_12.parquet')
+
+
+def default_start(end_str: str, start_str: str) -> str:
+    """One month before end_str, clamped to the first available data day."""
+    e = datetime.strptime(str(end_str), '%Y-%m-%d').date()
+    y, m = e.year, e.month - 1
+    if m < 1:
+        m = 12
+        y -= 1
+    last = calendar.monthrange(y, m)[1]
+    s = date(y, m, min(e.day, last))
+    ds = datetime.strptime(str(start_str), '%Y-%m-%d').date()
+    if s < ds:
+        s = ds
+    return s.isoformat()
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
-    eng = bt.BacktestEngine()
+    path = data_path()
+    print(f'using dataset: {path}')
+    eng = bt.BacktestEngine(path)
     rec_dtype = np.dtype([
         ('epoch', '<i4'), ('close_epoch', '<i4'),
         ('open_p', '<i4'), ('high_p', '<i4'), ('low_p', '<i4'), ('close_p', '<i4'),
     ])
+    defaults = dict(bt.DEFAULTS)
+    defaults['start'] = default_start(eng.data_end, eng.data_start)
+    defaults['end'] = eng.data_end
     meta = {
         'data_start': eng.data_start,
         'data_end': eng.data_end,
+        'built_at': datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC'),
         'timeframes': bt.TIMEFRAMES,
-        'defaults': bt.DEFAULTS,
+        'defaults': defaults,
         'default_preset': DEFAULT_PRESET,
         'presets': PRESETS,
         'chart_max_bars': bt.MAX_CHART_BARS,
