@@ -22,6 +22,12 @@
     'mtf_rsi_tf3', 'mtf_rsi_period3', 'mtf_rsi_long3', 'mtf_rsi_short3', 'mtf_rsi_use3',
     'mtf_rsi_tf4', 'mtf_rsi_period4', 'mtf_rsi_long4', 'mtf_rsi_short4', 'mtf_rsi_use4',
     'mtf_rsi_tf5', 'mtf_rsi_period5', 'mtf_rsi_long5', 'mtf_rsi_short5', 'mtf_rsi_use5',
+    'cpr_use1', 'cpr_tf1', 'cpr_width1', 'cpr_use2', 'cpr_tf2', 'cpr_width2',
+    'cpr_use3', 'cpr_tf3', 'cpr_width3', 'cpr_use4', 'cpr_tf4', 'cpr_width4',
+    'cpr_use5', 'cpr_tf5', 'cpr_width5',
+    'pivot_use1', 'pivot_tf1', 'pivot_rule1', 'pivot_use2', 'pivot_tf2', 'pivot_rule2',
+    'pivot_use3', 'pivot_tf3', 'pivot_rule3', 'pivot_use4', 'pivot_tf4', 'pivot_rule4',
+    'pivot_use5', 'pivot_tf5', 'pivot_rule5',
   ];
   const NUMERIC = new Set([
     'st1_mult', 'st1_period', 'st2_mult', 'st2_period',
@@ -34,8 +40,12 @@
     'mtf_rsi_period3', 'mtf_rsi_long3', 'mtf_rsi_short3',
     'mtf_rsi_period4', 'mtf_rsi_long4', 'mtf_rsi_short4',
     'mtf_rsi_period5', 'mtf_rsi_long5', 'mtf_rsi_short5',
+    'cpr_width1', 'cpr_width2', 'cpr_width3', 'cpr_width4', 'cpr_width5',
   ]);
-  const BOOLS = new Set(['use_st1', 'use_st2', 'use_ema1', 'use_ema2', 'use_ema3', 'use_rsi_day', 'use_rsi_15', 'use_sl', 'use_target', 'mtf_rsi_use1', 'mtf_rsi_use2', 'mtf_rsi_use3', 'mtf_rsi_use4', 'mtf_rsi_use5']);
+  const BOOLS = new Set(['use_st1', 'use_st2', 'use_ema1', 'use_ema2', 'use_ema3', 'use_rsi_day', 'use_rsi_15', 'use_sl', 'use_target',
+    'mtf_rsi_use1', 'mtf_rsi_use2', 'mtf_rsi_use3', 'mtf_rsi_use4', 'mtf_rsi_use5',
+    'cpr_use1', 'cpr_use2', 'cpr_use3', 'cpr_use4', 'cpr_use5',
+    'pivot_use1', 'pivot_use2', 'pivot_use3', 'pivot_use4', 'pivot_use5']);
   const PRESET_FIELDS = FIELD_IDS.filter((k) =>
     !['start', 'end', 'capital', 'qty', 'slippage'].includes(k));
 
@@ -172,6 +182,16 @@
     const rd = $('use_rsi_day'); if (rd) rd.checked = rsiOn;
     const r15 = $('use_rsi_15'); if (r15) r15.checked = rsiOn && m === 'mixed';
     if (m === 'rsi') { if (r15) r15.checked = true; }
+    const strat = $('strategy');
+    if (m === 'cpr' || m === 'pivot') {
+      if (strat) strat.value = m;
+      const pfx = m === 'cpr' ? 'cpr' : 'pivot';
+      let any = false;
+      for (let i = 1; i <= 5; i++) if ($(pfx + '_use' + i) && $(pfx + '_use' + i).checked) any = true;
+      if (!any && $(pfx + '_use1')) $(pfx + '_use1').checked = true;
+    } else if (strat && (strat.value === 'cpr' || strat.value === 'pivot')) {
+      strat.value = 'supertrend';
+    }
   }
 
   function updateDisabledInputs() {
@@ -198,6 +218,10 @@
     for (let i = 1; i <= 5; i++) {
       const on = !!($('mtf_rsi_use' + i) && $('mtf_rsi_use' + i).checked);
       ['mtf_rsi_tf' + i, 'mtf_rsi_period' + i, 'mtf_rsi_long' + i, 'mtf_rsi_short' + i].forEach((f) => { if ($(f)) $(f).disabled = !on; });
+      const onCpr = !!($('cpr_use' + i) && $('cpr_use' + i).checked);
+      ['cpr_tf' + i, 'cpr_width' + i].forEach((f) => { if ($(f)) $(f).disabled = !onCpr; });
+      const onPivot = !!($('pivot_use' + i) && $('pivot_use' + i).checked);
+      ['pivot_tf' + i, 'pivot_rule' + i].forEach((f) => { if ($(f)) $(f).disabled = !onPivot; });
     }
     const useTgtEl = $('use_target');
     if ($('target_points')) $('target_points').disabled = !(useTgtEl && useTgtEl.checked);
@@ -237,6 +261,9 @@
     if (p.capital <= 0) return 'Capital must be positive.';
     if (p.qty <= 0) return 'Lots must be positive.';
     if (p.slippage < 0) return 'Slippage cannot be negative.';
+    for (let i = 1; i <= 5; i++) {
+      if (p['cpr_width' + i] < 0) return 'CPR width cannot be negative.';
+    }
     return null;
   }
 
@@ -575,7 +602,29 @@
     const rsiText = rsiParts.length
       ? ' · RSI ' + params.rsi_period + ' (' + rsiParts.join(', ') + ')'
       : ' · RSI filters off';
-    if (params.strategy === 'mtf_rsi') {
+    const isCpr = params.strategy === 'cpr' || params.indicator_mode === 'cpr';
+    const isPivot = params.strategy === 'pivot' || params.indicator_mode === 'pivot';
+    if (isCpr) {
+      const f = [];
+      for (let i = 1; i <= 5; i++) {
+        if (!params['cpr_use' + i]) continue;
+        const w = Number(params['cpr_width' + i]);
+        f.push(params['cpr_tf' + i] + (w > 0 ? ' width≤' + params['cpr_width' + i] + '%' : ' any width'));
+      }
+      $('metaLine').textContent =
+        'Tested ' + meta.bars_tested.toLocaleString('en-IN') + ' bars from ' + meta.first_bar +
+        ' to ' + meta.last_bar + ' · CPR ' + (f.length ? f.join(' + ') : 'off');
+    } else if (isPivot) {
+      const f = [];
+      for (let i = 1; i <= 5; i++) {
+        if (!params['pivot_use' + i]) continue;
+        const rule = params['pivot_rule' + i] === 'r1' ? 'R1/S1' : (params['pivot_rule' + i] === 'r2' ? 'R2/S2' : 'P');
+        f.push(params['pivot_tf' + i] + ' ' + rule);
+      }
+      $('metaLine').textContent =
+        'Tested ' + meta.bars_tested.toLocaleString('en-IN') + ' bars from ' + meta.first_bar +
+        ' to ' + meta.last_bar + ' · Pivot ' + (f.length ? f.join(' + ') : 'off');
+    } else if (params.strategy === 'mtf_rsi') {
       $('metaLine').textContent =
         'Tested ' + meta.bars_tested.toLocaleString('en-IN') + ' bars from ' + meta.first_bar +
         ' to ' + meta.last_bar + ' · Multi-Timeframe RSI';
@@ -588,7 +637,8 @@
     }
     $('chartNote').textContent = meta.chart_truncated
       ? 'Chart shows the latest ' + meta.chart_bars.toLocaleString('en-IN') + ' bars of ' + meta.bars_tested.toLocaleString('en-IN') + ' tested bars. Stats use the full range.'
-      : 'Candles are ' + (meta.timeframe === '1D' ? 'daily' : tfLabel) + ' bars. Supertrend lines change colour with trend; L/S mark entries, X marks exits.';
+      : 'Candles are ' + (meta.timeframe === '1D' ? 'daily' : tfLabel) + ' bars. ' +
+        ((isCpr || isPivot) ? 'L/S mark entries, X marks exits.' : 'Supertrend lines change colour with trend; L/S mark entries, X marks exits.');
     renderStats(data);
     renderCharts(data, params);
     renderTrades(data);
@@ -730,9 +780,25 @@
     $('exit_mode').addEventListener('change', updateDisabledInputs);
     const imEl = $('indicator_mode');
     if (imEl) imEl.addEventListener('change', () => { applyIndicatorMode(imEl.value); updateDisabledInputs(); });
+    const stratEl = $('strategy');
+    if (stratEl) stratEl.addEventListener('change', () => {
+      const v = stratEl.value;
+      if (v === 'cpr' || v === 'pivot') {
+        if (imEl) imEl.value = v;
+        applyIndicatorMode(v);
+      } else if (imEl && (imEl.value === 'cpr' || imEl.value === 'pivot')) {
+        imEl.value = 'mixed';
+        applyIndicatorMode('mixed');
+      }
+      updateDisabledInputs();
+    });
     for (let i = 1; i <= 5; i++) {
       const el = $('mtf_rsi_use' + i);
       if (el) el.addEventListener('change', updateDisabledInputs);
+      const cprEl = $('cpr_use' + i);
+      if (cprEl) cprEl.addEventListener('change', updateDisabledInputs);
+      const pivotEl = $('pivot_use' + i);
+      if (pivotEl) pivotEl.addEventListener('change', updateDisabledInputs);
     }
 
     startDataWatch();

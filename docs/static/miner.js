@@ -13,7 +13,7 @@
   // ------------------------------------------------------------ search space
   const ENGINE_TF = (window.NiftyEngine && window.NiftyEngine.TIMEFRAMES) || [];
   const TF = ENGINE_TF.length ? ENGINE_TF.slice() : ['1m', '2m', '3m', '5m', '10m', '15m', '30m', '60m', '1D'];
-  const STRATEGIES = ['supertrend', 'mtf_rsi'];
+  const STRATEGIES = ['supertrend', 'mtf_rsi', 'cpr', 'pivot'];
   const DIR = ['both', 'long', 'short'];
   const EXITS = ['fast', 'slow', 'supertrend_trail', 'atr_trail', 'candle_buffer'];
   const ST1_ON = [true, false];
@@ -35,14 +35,23 @@
   const MTF_TF = ['1D', '240m', '60m', '30m', '15m', '5m'];
   const MTF_PERIOD = [7, 14, 21];
   const MTF_LEVELS = [[50, 50], [55, 45], [60, 40], [62, 38], [65, 35]];
+  const LEVEL_TF = ['1D', '240m', '60m', '30m', '15m', '10m', '5m', '3m', '2m', '1m'];
+  // CPR width % = (Top CPR - Bottom CPR) / Pivot * 100. 0 = no width filter.
+  const CPR_WIDTHS = [0, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.75, 1.0, 1.5];
+  const PIVOT_RULES = ['p', 'r1', 'r2'];
 
   const MTF_SLOT_KEYS = [];
+  const CPR_SLOT_KEYS = [];
+  const PIVOT_SLOT_KEYS = [];
   for (let i = 1; i <= 5; i++) {
     MTF_SLOT_KEYS.push('m' + i + 'on', 'm' + i + 'tf', 'm' + i + 'p', 'm' + i + 'lvl');
+    CPR_SLOT_KEYS.push('c' + i + 'on', 'c' + i + 'tf', 'c' + i + 'w');
+    PIVOT_SLOT_KEYS.push('p' + i + 'on', 'p' + i + 'tf', 'p' + i + 'rule');
   }
 
   const GENOME_KEYS = ['strategy', 'tf', 'dir', 'st1on', 'exit', 'st1m', 'st1p', 'st2on', 'st2m', 'st2p',
-    'emaProfile', 'emaMode', 'rsiMode', 'rsiLevelDay', 'rsiLevel15', 'rsiP', 'sl', 'tgt', 'atrM', 'atrP'].concat(MTF_SLOT_KEYS);
+    'emaProfile', 'emaMode', 'rsiMode', 'rsiLevelDay', 'rsiLevel15', 'rsiP', 'sl', 'tgt', 'atrM', 'atrP']
+    .concat(MTF_SLOT_KEYS, CPR_SLOT_KEYS, PIVOT_SLOT_KEYS);
   const GENOME_DOMAINS = {
     strategy: STRATEGIES, tf: TF, dir: DIR, st1on: ST1_ON, exit: EXITS, st1m: ST1_MULT, st1p: ST1_PERIOD,
     st2on: ST2_ON, st2m: ST2_MULT, st2p: ST2_PERIOD, emaProfile: EMA_PROFILES, emaMode: EMA_MODES,
@@ -54,11 +63,19 @@
     GENOME_DOMAINS['m' + i + 'tf'] = MTF_TF;
     GENOME_DOMAINS['m' + i + 'p'] = MTF_PERIOD;
     GENOME_DOMAINS['m' + i + 'lvl'] = MTF_LEVELS;
+    GENOME_DOMAINS['c' + i + 'on'] = MTF_ON;
+    GENOME_DOMAINS['c' + i + 'tf'] = LEVEL_TF;
+    GENOME_DOMAINS['c' + i + 'w'] = CPR_WIDTHS;
+    GENOME_DOMAINS['p' + i + 'on'] = MTF_ON;
+    GENOME_DOMAINS['p' + i + 'tf'] = LEVEL_TF;
+    GENOME_DOMAINS['p' + i + 'rule'] = PIVOT_RULES;
   }
 
   const SUPER_KEYS = ['tf', 'dir', 'st1on', 'exit', 'st1m', 'st1p', 'st2on', 'st2m', 'st2p',
     'emaProfile', 'emaMode', 'rsiMode', 'rsiLevelDay', 'rsiLevel15', 'rsiP', 'sl', 'tgt', 'atrM', 'atrP'];
   const MTF_KEYS = ['tf', 'dir', 'sl', 'tgt'].concat(MTF_SLOT_KEYS);
+  const CPR_KEYS = ['tf', 'dir', 'sl', 'tgt'].concat(CPR_SLOT_KEYS);
+  const PIVOT_KEYS = ['tf', 'dir', 'sl', 'tgt'].concat(PIVOT_SLOT_KEYS);
 
   let saved = [];
   let currentUserId = null;
@@ -115,8 +132,9 @@
   function rnd01() { return Math.random(); }
 
   function defaultGenome(strategy) {
+    const st = (strategy === 'mtf_rsi' || strategy === 'cpr' || strategy === 'pivot') ? strategy : 'supertrend';
     const g = {
-      strategy: strategy === 'mtf_rsi' ? 'mtf_rsi' : 'supertrend',
+      strategy: st,
       tf: '5m', dir: 'both', st1on: true, exit: 'fast',
       st1m: 2, st1p: 10, st2on: false, st2m: 5.6, st2p: 10,
       emaProfile: [9, 21, 50], emaMode: 'none',
@@ -128,6 +146,12 @@
       g['m' + i + 'tf'] = i === 1 ? '1D' : '15m';
       g['m' + i + 'p'] = 14;
       g['m' + i + 'lvl'] = [50, 50];
+      g['c' + i + 'on'] = i === 1;
+      g['c' + i + 'tf'] = i === 1 ? '1D' : '15m';
+      g['c' + i + 'w'] = 0.5;
+      g['p' + i + 'on'] = i === 1;
+      g['p' + i + 'tf'] = i === 1 ? '1D' : '15m';
+      g['p' + i + 'rule'] = 'p';
     }
     return g;
   }
@@ -145,6 +169,8 @@
     supertrend: ['tf', 'dir', 'st1on', 'exit', 'st1m', 'st1p', 'st2on', 'st2m', 'st2p', 'sl', 'tgt', 'atrM', 'atrP'],
     ema: ['tf', 'dir', 'emaProfile', 'emaMode', 'sl', 'tgt'],
     rsi: ['tf', 'dir', 'rsiMode', 'rsiLevelDay', 'rsiLevel15', 'rsiP', 'sl', 'tgt'],
+    cpr: CPR_KEYS,
+    pivot: PIVOT_KEYS,
   };
   function modeKeys(mode) {
     const m = String(mode || 'mixed').toLowerCase();
@@ -152,6 +178,8 @@
   }
   function activeKeys(g) {
     if (g.strategy === 'mtf_rsi') return MTF_KEYS;
+    if (g.strategy === 'cpr') return CPR_KEYS;
+    if (g.strategy === 'pivot') return PIVOT_KEYS;
     return modeKeys(currentMineMode);
   }
 
@@ -179,48 +207,60 @@
   }
 
   function randomGenomeFor(strategy, mode) {
-    const m = (strategy === 'mtf_rsi') ? 'mixed' : (mode || currentMineMode || 'mixed');
+    const m = (strategy === 'mtf_rsi' || strategy === 'cpr' || strategy === 'pivot')
+      ? strategy : (mode || currentMineMode || 'mixed');
     const g = defaultGenome(strategy);
-    if (strategy === 'supertrend') {
-      // fix non-active family genes to off defaults first
-      if (m === 'rsi' || m === 'ema' || m === 'supertrend') {
-        if (m !== 'supertrend') { g.st1on = false; g.st2on = false; }
-        if (m !== 'ema') { g.emaMode = 'none'; }
-        if (m !== 'rsi') { g.rsiMode = 'off'; }
-      }
-      const keys = modeKeys(m);
+    if (strategy === 'cpr' || strategy === 'pivot') {
+      const keys = strategy === 'cpr' ? CPR_KEYS : PIVOT_KEYS;
       for (const k of keys) {
-        const dom = domainFor(m, k);
+        const dom = GENOME_DOMAINS[k];
         if (dom) g[k] = pick(dom, rnd01);
       }
-    } else {
-      for (const k of MTF_KEYS) g[k] = pick(GENOME_DOMAINS[k], rnd01);
+      let any = false;
+      const pfx = strategy === 'cpr' ? 'c' : 'p';
+      for (let i = 1; i <= 5; i++) if (g[pfx + i + 'on']) any = true;
+      if (!any) g[pfx + '1on'] = true;
+      return g;
     }
-    if (g.strategy === 'mtf_rsi') {
+    if (strategy === 'mtf_rsi') {
+      for (const k of MTF_KEYS) g[k] = pick(GENOME_DOMAINS[k], rnd01);
       let any = false;
       for (let i = 1; i <= 5; i++) if (g['m' + i + 'on']) any = true;
       if (!any) g.m1on = true;
+      return g;
     }
-    if (g.strategy === 'supertrend') {
-      if (m === 'supertrend' && !g.st1on && !g.st2on) g.st1on = true;
-      if (m === 'ema' && (g.emaMode === 'none')) g.emaMode = 'all';
-      if (m === 'rsi' && (g.rsiMode === 'off')) g.rsiMode = 'day';
+    // Supertrend / EMA / RSI modes
+    if (m === 'rsi' || m === 'ema' || m === 'supertrend') {
+      if (m !== 'supertrend') { g.st1on = false; g.st2on = false; }
+      if (m !== 'ema') { g.emaMode = 'none'; }
+      if (m !== 'rsi') { g.rsiMode = 'off'; }
     }
+    const keys = modeKeys(m);
+    for (const k of keys) {
+      const dom = domainFor(m, k);
+      if (dom) g[k] = pick(dom, rnd01);
+    }
+    if (m === 'supertrend' && !g.st1on && !g.st2on) g.st1on = true;
+    if (m === 'ema' && (g.emaMode === 'none')) g.emaMode = 'all';
+    if (m === 'rsi' && (g.rsiMode === 'off')) g.rsiMode = 'day';
     return g;
   }
 
   function randomGenome() {
+    if (currentMineMode === 'cpr') return randomGenomeFor('cpr', currentMineMode);
+    if (currentMineMode === 'pivot') return randomGenomeFor('pivot', currentMineMode);
     return randomGenomeFor(Math.random() < 0.5 ? 'supertrend' : 'mtf_rsi', currentMineMode);
   }
 
   function mutate(g) {
     const cur = normalizeGenome(g);
     const mode = currentMineMode;
-    if (Math.random() < 0.12) {
+    const fixedMode = mode === 'cpr' || mode === 'pivot';
+    if (!fixedMode && Math.random() < 0.12) {
       return randomGenomeFor(cur.strategy === 'supertrend' ? 'mtf_rsi' : 'supertrend', mode);
     }
     const out = Object.assign({}, cur);
-    const keys = (cur.strategy === 'mtf_rsi') ? MTF_KEYS : modeKeys(mode);
+    const keys = activeKeys(cur);
     const n = Math.random() < 0.75 ? 1 : 2;
     for (let i = 0; i < n; i++) {
       const k = keys[Math.floor(Math.random() * keys.length)];
@@ -233,6 +273,11 @@
       let any = false;
       for (let i = 1; i <= 5; i++) if (out['m' + i + 'on']) any = true;
       if (!any) out.m1on = true;
+    } else if (out.strategy === 'cpr' || out.strategy === 'pivot') {
+      const pfx = out.strategy === 'cpr' ? 'c' : 'p';
+      let any = false;
+      for (let i = 1; i <= 5; i++) if (out[pfx + i + 'on']) any = true;
+      if (!any) out[pfx + '1on'] = true;
     } else {
       // keep non-active family genes off according to mode
       if (mode === 'rsi' || mode === 'ema' || mode === 'supertrend') {
@@ -252,12 +297,42 @@
   function canon(g, mode) {
     const m = String(mode || currentMineMode || 'mixed').toLowerCase();
     const o = normalizeGenome(g);
+    if (o.strategy === 'cpr' || o.strategy === 'pivot') {
+      const isCpr = o.strategy === 'cpr';
+      const pfx = isCpr ? 'c' : 'p';
+      o.st1on = false; o.exit = 'fast'; o.st1m = 0; o.st1p = 0;
+      o.st2on = false; o.st2m = 0; o.st2p = 0;
+      o.emaProfile = [0, 0, 0]; o.emaMode = 'none';
+      o.rsiMode = 'off'; o.rsiLevelDay = [0, 0]; o.rsiLevel15 = [0, 0]; o.rsiP = 0;
+      o.atrM = 0; o.atrP = 0;
+      for (let i = 1; i <= 5; i++) {
+        o['m' + i + 'on'] = false; o['m' + i + 'tf'] = '1D'; o['m' + i + 'p'] = 0; o['m' + i + 'lvl'] = [0, 0];
+      }
+      let any = false;
+      for (let i = 1; i <= 5; i++) if (o[pfx + i + 'on']) any = true;
+      if (!any) o[pfx + '1on'] = true;
+      for (let i = 1; i <= 5; i++) {
+        if (!o[pfx + i + 'on']) {
+          o[pfx + i + 'tf'] = '1D';
+          if (isCpr) o[pfx + i + 'w'] = 0; else o[pfx + i + 'rule'] = 'p';
+        } else {
+          if (!LEVEL_TF.includes(o[pfx + i + 'tf'])) o[pfx + i + 'tf'] = '1D';
+          if (isCpr) { if (!(Number(o[pfx + i + 'w']) >= 0)) o[pfx + i + 'w'] = 0.5; }
+          else if (!PIVOT_RULES.includes(o[pfx + i + 'rule'])) o[pfx + i + 'rule'] = 'p';
+        }
+      }
+      return o;
+    }
     if (o.strategy === 'mtf_rsi') {
       o.st1on = false; o.exit = 'fast'; o.st1m = 0; o.st1p = 0;
       o.st2on = false; o.st2m = 0; o.st2p = 0;
       o.emaProfile = [0, 0, 0]; o.emaMode = 'none';
       o.rsiMode = 'off'; o.rsiLevelDay = [0, 0]; o.rsiLevel15 = [0, 0]; o.rsiP = 0;
       o.atrM = 0; o.atrP = 0;
+      for (let i = 1; i <= 5; i++) {
+        o['c' + i + 'on'] = false; o['c' + i + 'tf'] = '1D'; o['c' + i + 'w'] = 0;
+        o['p' + i + 'on'] = false; o['p' + i + 'tf'] = '1D'; o['p' + i + 'rule'] = 'p';
+      }
       let any = false;
       for (let i = 1; i <= 5; i++) if (o['m' + i + 'on']) any = true;
       if (!any) o.m1on = true;
@@ -276,6 +351,8 @@
     for (let i = 1; i <= 5; i++) {
       o['m' + i + 'on'] = false; o['m' + i + 'tf'] = '1D';
       o['m' + i + 'p'] = 0; o['m' + i + 'lvl'] = [0, 0];
+      o['c' + i + 'on'] = false; o['c' + i + 'tf'] = '1D'; o['c' + i + 'w'] = 0;
+      o['p' + i + 'on'] = false; o['p' + i + 'tf'] = '1D'; o['p' + i + 'rule'] = 'p';
     }
     // Indicator-mode overrides: keep only the selected family active.
     if (m === 'rsi' || m === 'ema') { o.st1on = false; o.st2on = false; }
@@ -362,6 +439,44 @@
       return p;
     }
 
+    if (c.strategy === 'cpr' || c.strategy === 'pivot') {
+      const isCpr = c.strategy === 'cpr';
+      p.exit_mode = 'fast';
+      p.use_st1 = false; p.use_st2 = false;
+      p.use_ema1 = false; p.use_ema2 = false; p.use_ema3 = false;
+      p.use_rsi_day = false; p.use_rsi_15 = false;
+      for (let i = 1; i <= 5; i++) p['mtf_rsi_use' + i] = false;
+      for (let i = 1; i <= 5; i++) {
+        if (isCpr) {
+          const on = !!c['c' + i + 'on'];
+          p['cpr_use' + i] = on;
+          p['cpr_tf' + i] = on ? c['c' + i + 'tf'] : '1D';
+          p['cpr_width' + i] = on ? c['c' + i + 'w'] : 0.5;
+          // Keep the inactive Pivot family off so loaded sets stay consistent.
+          p['pivot_use' + i] = false;
+          p['pivot_tf' + i] = '1D';
+          p['pivot_rule' + i] = 'p';
+        } else {
+          const on = !!c['p' + i + 'on'];
+          p['pivot_use' + i] = on;
+          p['pivot_tf' + i] = on ? c['p' + i + 'tf'] : '1D';
+          p['pivot_rule' + i] = on ? c['p' + i + 'rule'] : 'p';
+          // Keep the inactive CPR family off so loaded sets stay consistent.
+          p['cpr_use' + i] = false;
+          p['cpr_tf' + i] = '1D';
+          p['cpr_width' + i] = 0.5;
+        }
+      }
+      p.use_sl = c.sl > 0;
+      p.sl_points = c.sl > 0 ? c.sl : baseSl;
+      p.use_target = c.tgt > 0;
+      p.target_points = c.tgt > 0 ? c.tgt : baseTgt;
+      p.atr_trail_period = Number(base.atr_trail_period) > 0 ? Number(base.atr_trail_period) : 14;
+      p.atr_trail_mult = Number(base.atr_trail_mult) > 0 ? Number(base.atr_trail_mult) : 2.0;
+      p.indicator_mode = c.strategy;
+      return p;
+    }
+
     p.exit_mode = c.exit;
     p.use_st1 = c.st1on !== false;
     p.st1_mult = c.st1on && c.st1m > 0 ? c.st1m : (Number(base.st1_mult) > 0 ? Number(base.st1_mult) : 4.1);
@@ -436,6 +551,26 @@
   }
 
   function summarize(p) {
+    if (p.strategy === 'cpr' || p.strategy === 'pivot' || p.indicator_mode === 'cpr' || p.indicator_mode === 'pivot') {
+      const isCpr = p.strategy === 'cpr' || p.indicator_mode === 'cpr';
+      const parts = [p.timeframe, isCpr ? 'CPR' : 'Pivot', p.direction];
+      const f = [];
+      for (let i = 1; i <= 5; i++) {
+        if (isCpr) {
+          if (!p['cpr_use' + i]) continue;
+          const w = Number(p['cpr_width' + i]);
+          f.push('CPR ' + p['cpr_tf' + i] + (w > 0 ? ' width≤' + p['cpr_width' + i] + '%' : ' any width'));
+        } else {
+          if (!p['pivot_use' + i]) continue;
+          const rule = p['pivot_rule' + i] === 'r1' ? 'R1/S1' : (p['pivot_rule' + i] === 'r2' ? 'R2/S2' : 'P');
+          f.push('Pivot ' + p['pivot_tf' + i] + ' ' + rule);
+        }
+      }
+      if (f.length) parts.push(f.join(' + '));
+      if (p.use_sl) parts.push('SL ' + p.sl_points);
+      if (p.use_target) parts.push('target ' + p.target_points);
+      return parts.join(' · ');
+    }
     if (p.strategy === 'mtf_rsi') {
       const parts = [p.timeframe, 'MTF RSI', p.direction];
       const f = [];
@@ -754,9 +889,14 @@
     let evals = 0;
     let errors = 0;
 
-    // Seed local search with the genomes already saved (unless nothing is saved).
+    // Seed local search with saved genomes from the same mode.
+    const fixedMode = currentMineMode === 'cpr' || currentMineMode === 'pivot';
     for (const e of saved) {
-      if (e.genome && parents.length < 8) parents.push({ genome: normalizeGenome(e.genome), score: e.score, qualifies: true });
+      if (!e.genome || parents.length >= 8) continue;
+      const st = e.genome.strategy;
+      if (fixedMode && st !== currentMineMode) continue;
+      if (!fixedMode && (st === 'cpr' || st === 'pivot')) continue;
+      parents.push({ genome: normalizeGenome(e.genome), score: e.score, qualifies: true });
     }
 
     function note(cand) {
@@ -905,7 +1045,9 @@
     clearWinRateFilter: clearWinRateFilter,
     _internals: {
       genomeToParams: genomeToParams, summarize: summarize, scoreOf: scoreOf, qualifies: qualifies,
-      randomGenome: randomGenome, mutate: mutate, sigOf: sigOf, savedCsv: savedCsv,
+      randomGenome: randomGenome, randomGenomeFor: randomGenomeFor, mutate: mutate, sigOf: sigOf,
+      canon: canon, defaultGenome: defaultGenome, normalizeGenome: normalizeGenome, savedCsv: savedCsv,
+      setCurrentMineMode: function (m) { currentMineMode = String(m || 'mixed').toLowerCase(); },
     },
   };
 

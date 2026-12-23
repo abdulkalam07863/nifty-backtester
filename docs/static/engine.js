@@ -7,6 +7,8 @@
   'use strict';
 
   const TIMEFRAMES = ['1m', '2m', '3m', '5m', '10m', '15m', '30m', '60m', '1D'];
+  const LEVEL_TFS = ['1D', '240m', '60m', '30m', '15m', '10m', '5m', '3m', '2m', '1m'];
+  const PIVOT_RULES = ['p', 'r1', 'r2'];
   const MAX_CHART_BARS = 12000;
   const MAX_EQUITY_POINTS = 2500;
   const REC = 24;
@@ -23,6 +25,12 @@
     mtf_rsi_tf3: '30m', mtf_rsi_period3: 14, mtf_rsi_long3: 50.0, mtf_rsi_short3: 50.0, mtf_rsi_use3: true,
     mtf_rsi_tf4: '15m', mtf_rsi_period4: 14, mtf_rsi_long4: 50.0, mtf_rsi_short4: 50.0, mtf_rsi_use4: true,
     mtf_rsi_tf5: '5m', mtf_rsi_period5: 14, mtf_rsi_long5: 50.0, mtf_rsi_short5: 50.0, mtf_rsi_use5: true,
+    cpr_use1: true, cpr_tf1: '1D', cpr_width1: 0.5, cpr_use2: false, cpr_tf2: '240m', cpr_width2: 0.5,
+    cpr_use3: false, cpr_tf3: '60m', cpr_width3: 0.5, cpr_use4: false, cpr_tf4: '15m', cpr_width4: 0.5,
+    cpr_use5: false, cpr_tf5: '5m', cpr_width5: 0.5,
+    pivot_use1: true, pivot_tf1: '1D', pivot_rule1: 'p', pivot_use2: false, pivot_tf2: '240m', pivot_rule2: 'p',
+    pivot_use3: false, pivot_tf3: '60m', pivot_rule3: 'p', pivot_use4: false, pivot_tf4: '15m', pivot_rule4: 'p',
+    pivot_use5: false, pivot_tf5: '5m', pivot_rule5: 'p',
     capital: 100000.0, qty: 1.0, slippage: 0.0,
     use_sl: false, sl_points: 50.0,
     use_target: false, target_points: 100.0,
@@ -36,6 +44,10 @@
   const rsiAvailCache = new Map();
   const rsiMapCache = new Map();
   const sourceBarsCache = new Map();
+  const cprRawCache = new Map();
+  const pivotRawCache = new Map();
+  const cprMapCache = new WeakMap();
+  const pivotMapCache = new WeakMap();
 
   function round2(x) {
     return Math.round((x + Number.EPSILON) * 100) / 100;
@@ -360,7 +372,79 @@
     return out;
   }
 
-  // ------------------------------------------------------------ mtf helpers
+  // ------------------------------------------------------------ CPR and Pivot levels
+  // CPR from a completed candle: P=(H+L+C)/3, BC=(H+L)/2, TC=2P-BC.
+  // Width % = (Top - Bottom) / P * 100, where Top/Bottom are the CPR zone edges.
+  function buildCprRaw(bars) {
+    const n = bars.n;
+    const p = new Float64Array(n), top = new Float64Array(n), bot = new Float64Array(n), width = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const h = bars.high[i], l = bars.low[i], c = bars.close[i];
+      const pv = (h + l + c) / 3;
+      const bc = (h + l) / 2;
+      const tc = 2 * pv - bc;
+      p[i] = pv; top[i] = Math.max(bc, tc); bot[i] = Math.min(bc, tc);
+      width[i] = pv > 0 ? (Math.abs(tc - bc) / pv) * 100 : NaN;
+    }
+    return { p, top, bot, width };
+  }
+
+  // Classic floor pivots from a completed candle.
+  function buildPivotRaw(bars) {
+    const n = bars.n;
+    const p = new Float64Array(n), r1 = new Float64Array(n), s1 = new Float64Array(n);
+    const r2 = new Float64Array(n), s2 = new Float64Array(n), r3 = new Float64Array(n), s3 = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const h = bars.high[i], l = bars.low[i], c = bars.close[i];
+      const pv = (h + l + c) / 3;
+      p[i] = pv;
+      r1[i] = 2 * pv - l; s1[i] = 2 * pv - h;
+      r2[i] = pv + (h - l); s2[i] = pv - (h - l);
+      r3[i] = h + 2 * (pv - l); s3[i] = l - 2 * (h - pv);
+    }
+    return { p, r1, s1, r2, s2, r3, s3 };
+  }
+
+  function alignRawToBase(base, srcBars, raw) {
+    const out = {};
+    for (const k of Object.keys(raw)) out[k] = new Float64Array(base.n).fill(NaN);
+    let j = -1;
+    for (let i = 0; i < base.n; i++) {
+      const sig = base.closeEpoch[i];
+      while (j + 1 < srcBars.n && srcBars.closeEpoch[j + 1] <= sig) j++;
+      if (j >= 0) {
+        for (const k of Object.keys(raw)) out[k][i] = raw[k][j];
+      }
+    }
+    return out;
+  }
+
+  function getCprMap(base, src, srcBars) {
+    let bySrc = cprMapCache.get(base);
+    if (!bySrc) { bySrc = new Map(); cprMapCache.set(base, bySrc); }
+    let m = bySrc.get(src);
+    if (!m) {
+      let raw = cprRawCache.get(src);
+      if (!raw) { raw = buildCprRaw(srcBars); cprRawCache.set(src, raw); }
+      m = alignRawToBase(base, srcBars, raw);
+      bySrc.set(src, m);
+    }
+    return m;
+  }
+
+  function getPivotMap(base, src, srcBars) {
+    let bySrc = pivotMapCache.get(base);
+    if (!bySrc) { bySrc = new Map(); pivotMapCache.set(base, bySrc); }
+    let m = bySrc.get(src);
+    if (!m) {
+      let raw = pivotRawCache.get(src);
+      if (!raw) { raw = buildPivotRaw(srcBars); pivotRawCache.set(src, raw); }
+      m = alignRawToBase(base, srcBars, raw);
+      bySrc.set(src, m);
+    }
+    return m;
+  }
+
   function normMtfTf(s) {
     s = String(s).trim().toLowerCase();
     if (s === '1d' || s === 'daily' || s === 'd' || s === 'day') return '1D';
@@ -485,7 +569,15 @@
       throw new Error('Invalid start or end date');
     }
     if (p.start > p.end) throw new Error('Start date must be on or before end date');
-    if (!['supertrend', 'mtf_rsi'].includes(p.strategy)) throw new Error('Strategy must be supertrend or mtf_rsi');
+    p.indicator_mode = String(p.indicator_mode || 'mixed').toLowerCase();
+    if (!['rsi', 'supertrend', 'ema', 'mixed', 'cpr', 'pivot'].includes(p.indicator_mode)) {
+      throw new Error('Indicator mode must be rsi, supertrend, ema, mixed, cpr or pivot');
+    }
+    if (p.strategy === 'cpr' || p.strategy === 'pivot') p.indicator_mode = p.strategy;
+    if (p.indicator_mode === 'cpr' || p.indicator_mode === 'pivot') p.strategy = p.indicator_mode;
+    if (!['supertrend', 'mtf_rsi', 'cpr', 'pivot'].includes(p.strategy)) {
+      throw new Error('Strategy must be supertrend, mtf_rsi, cpr or pivot');
+    }
     if (!['both', 'long', 'short'].includes(p.direction)) throw new Error('Direction must be both, long or short');
     if (!['fast', 'slow', 'supertrend_trail', 'atr_trail', 'candle_buffer'].includes(p.exit_mode)) throw new Error('Exit rule must be fast, slow, supertrend_trail, atr_trail or candle_buffer');
     p.st1_mult = asNum(p.st1_mult, 'Supertrend 1 multiplier', 0.05, 50);
@@ -515,6 +607,15 @@
       p['mtf_rsi_long' + i] = asNum(p['mtf_rsi_long' + i], 'MTF RSI ' + i + ' long threshold', 0, 100);
       p['mtf_rsi_short' + i] = asNum(p['mtf_rsi_short' + i], 'MTF RSI ' + i + ' short threshold', 0, 100);
       p['mtf_rsi_use' + i] = asBool(p['mtf_rsi_use' + i]);
+      p['cpr_tf' + i] = normMtfTf(p['cpr_tf' + i]);
+      if (!LEVEL_TFS.includes(p['cpr_tf' + i])) throw new Error('Unsupported CPR timeframe: ' + p['cpr_tf' + i]);
+      p['cpr_width' + i] = asNum(p['cpr_width' + i], 'CPR ' + i + ' max width %', 0, 100);
+      p['cpr_use' + i] = asBool(p['cpr_use' + i]);
+      p['pivot_tf' + i] = normMtfTf(p['pivot_tf' + i]);
+      if (!LEVEL_TFS.includes(p['pivot_tf' + i])) throw new Error('Unsupported Pivot timeframe: ' + p['pivot_tf' + i]);
+      p['pivot_rule' + i] = String(p['pivot_rule' + i]).toLowerCase();
+      if (!PIVOT_RULES.includes(p['pivot_rule' + i])) throw new Error('Pivot rule must be p, r1 or r2');
+      p['pivot_use' + i] = asBool(p['pivot_use' + i]);
     }
     return p;
   }
@@ -1142,6 +1243,7 @@
     const p = validateParams(raw);
     if (p.strategy === 'heikin_ashi_adx_rsi') return runHeikinAshi(p);
     if (p.strategy === 'amberfs') return runAmberfs(p);
+    if (p.strategy === 'cpr' || p.strategy === 'pivot') return runLevels(p);
     if (p.strategy === 'mtf_rsi') return runMtfRsi(p);
     const tf = p.timeframe;
     const startC = dateIntOf(p.start);
@@ -1555,6 +1657,264 @@
       params: Object.assign({}, p),
     };
 
+    return { meta, stats, chart, equity: equityCurve, trades: publicTrades };
+  }
+
+  async function runLevels(p) {
+    const tf = p.timeframe;
+    const isCpr = p.strategy === 'cpr';
+    const startC = dateIntOf(p.start);
+    const endC = dateIntOf(p.end);
+
+    const base = await loadTimeframe(tf);
+
+    const slots = [];
+    for (let i = 1; i <= 5; i++) {
+      if (isCpr) {
+        slots.push({
+          idx: i, use: !!p['cpr_use' + i], src: normMtfTf(p['cpr_tf' + i]),
+          width: Number(p['cpr_width' + i]),
+        });
+      } else {
+        slots.push({
+          idx: i, use: !!p['pivot_use' + i], src: normMtfTf(p['pivot_tf' + i]),
+          rule: String(p['pivot_rule' + i] || 'p').toLowerCase(),
+        });
+      }
+    }
+
+    const longOkFull = new Uint8Array(base.n).fill(1);
+    const shortOkFull = new Uint8Array(base.n).fill(1);
+    let anySlot = false;
+    for (const slot of slots) {
+      if (!slot.use) continue;
+      anySlot = true;
+      const srcBars = await loadSourceBars(slot.src);
+      if (isCpr) {
+        const m = getCprMap(base, slot.src, srcBars);
+        const maxW = Number.isFinite(slot.width) ? slot.width : 0;
+        for (let i = 0; i < base.n; i++) {
+          const wOk = maxW <= 0 || (Number.isFinite(m.width[i]) && m.width[i] <= maxW + 1e-9);
+          if (!(wOk && Number.isFinite(m.top[i]) && base.close[i] > m.top[i])) longOkFull[i] = 0;
+          if (!(wOk && Number.isFinite(m.bot[i]) && base.close[i] < m.bot[i])) shortOkFull[i] = 0;
+        }
+      } else {
+        const m = getPivotMap(base, slot.src, srcBars);
+        const lvL = slot.rule === 'r1' ? m.r1 : (slot.rule === 'r2' ? m.r2 : m.p);
+        const lvS = slot.rule === 'r1' ? m.s1 : (slot.rule === 'r2' ? m.s2 : m.p);
+        for (let i = 0; i < base.n; i++) {
+          if (!(Number.isFinite(lvL[i]) && base.close[i] > lvL[i])) longOkFull[i] = 0;
+          if (!(Number.isFinite(lvS[i]) && base.close[i] < lvS[i])) shortOkFull[i] = 0;
+        }
+      }
+    }
+    if (!anySlot) { longOkFull.fill(0); shortOkFull.fill(0); }
+
+    const lo = lowerBound(base.dates, startC, 0, base.n);
+    const hi = upperBound(base.dates, endC, 0, base.n);
+    if (lo >= hi) throw new Error('No bars in the selected date range.');
+    const n = hi - lo;
+
+    const epoch = base.epoch.subarray(lo, hi);
+    const closeEpoch = base.closeEpoch.subarray(lo, hi);
+    const o = base.open.subarray(lo, hi);
+    const h = base.high.subarray(lo, hi);
+    const l = base.low.subarray(lo, hi);
+    const c = base.close.subarray(lo, hi);
+
+    const allowLong = p.direction === 'both' || p.direction === 'long';
+    const allowShort = p.direction === 'both' || p.direction === 'short';
+    const longOkF = new Uint8Array(n);
+    const shortOkF = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      longOkF[i] = (allowLong && longOkFull[lo + i] === 1) ? 1 : 0;
+      shortOkF[i] = (allowShort && shortOkFull[lo + i] === 1) ? 1 : 0;
+    }
+
+    const capital = p.capital;
+    const qty = p.qty;
+    const slip = p.slippage;
+    const useSl = !!p.use_sl;
+    const useTarget = !!p.use_target;
+    const slPoints = p.sl_points;
+    const targetPoints = p.target_points;
+
+    const equity = new Float64Array(n);
+    const trades = [];
+    let pos = 0, entryPrice = 0, entryIdx = -1, entryEpoch = 0, entryLotSize = 0;
+    let slPrice = 0, targetPrice = 0;
+    let pendingEntry = 0, pendingExit = false;
+    let realized = 0, inMarketBars = 0;
+
+    function addTrade(exitIdx, exitEpoch, exitPrice, reason) {
+      const lotSize = entryLotSize || niftyLotSize(entryEpoch);
+      const pnlPts = (exitPrice - entryPrice) * pos;
+      const pnlAmt = pnlPts * qty * lotSize;
+      realized += pnlAmt;
+      trades.push({
+        side: pos === 1 ? 'long' : 'short',
+        signal_time: entryIdx > 0 ? fmtWall(epoch[entryIdx - 1], tf === '1D') : fmtWall(entryEpoch, tf === '1D'),
+        entry_time: fmtWall(entryEpoch, tf === '1D'),
+        entry_price: round2(entryPrice),
+        exit_time: fmtWall(exitEpoch, tf === '1D'),
+        exit_price: round2(exitPrice),
+        pnl_points: round2(pnlPts),
+        pnl_amount: round2(pnlAmt),
+        lot_size: lotSize,
+        bars_held: exitIdx - entryIdx,
+        exit_reason: reason,
+        entry_idx: entryIdx,
+        exit_idx: exitIdx,
+      });
+    }
+
+    for (let i = 0; i < n; i++) {
+      if (pendingExit && pos !== 0) {
+        const exitPx = pos === 1 ? o[i] - slip : o[i] + slip;
+        addTrade(i, epoch[i], exitPx, 'signal_exit');
+        pos = 0; entryLotSize = 0; slPrice = 0; targetPrice = 0; pendingExit = false;
+      }
+      if (pendingEntry !== 0 && pos === 0) {
+        pos = pendingEntry;
+        entryPrice = pos === 1 ? o[i] + slip : o[i] - slip;
+        entryIdx = i; entryEpoch = epoch[i]; entryLotSize = niftyLotSize(epoch[i]);
+        if (useSl) slPrice = pos === 1 ? entryPrice - slPoints : entryPrice + slPoints;
+        if (useTarget) targetPrice = pos === 1 ? entryPrice + targetPoints : entryPrice - targetPoints;
+        pendingEntry = 0;
+      }
+
+      if (pos !== 0) {
+        const long = pos === 1;
+        let exitPx = null, reason = null;
+        if (useSl && slPrice) {
+          if (long && l[i] <= slPrice) { exitPx = slPrice; reason = 'stop_loss'; }
+          else if (!long && h[i] >= slPrice) { exitPx = slPrice; reason = 'stop_loss'; }
+        }
+        if (exitPx === null && useTarget && targetPrice) {
+          if (long && h[i] >= targetPrice) { exitPx = targetPrice; reason = 'target'; }
+          else if (!long && l[i] <= targetPrice) { exitPx = targetPrice; reason = 'target'; }
+        }
+        if (exitPx !== null) {
+          addTrade(i, closeEpoch[i], exitPx, reason);
+          pos = 0; entryLotSize = 0; slPrice = 0; targetPrice = 0;
+        }
+      }
+
+      if (pos !== 0) inMarketBars++;
+      const unreal = pos !== 0 ? pos * (c[i] - entryPrice) * qty * entryLotSize : 0;
+      equity[i] = capital + realized + unreal;
+
+      if (i === n - 1) break;
+
+      if (pos !== 0) {
+        if (pos === 1) {
+          if (shortOkF[i] === 1) { pendingExit = true; pendingEntry = -1; }
+          else if (longOkF[i] !== 1) { pendingExit = true; }
+        } else {
+          if (longOkF[i] === 1) { pendingExit = true; pendingEntry = 1; }
+          else if (shortOkF[i] !== 1) { pendingExit = true; }
+        }
+      } else {
+        if (longOkF[i] === 1) pendingEntry = 1;
+        else if (shortOkF[i] === 1) pendingEntry = -1;
+      }
+    }
+
+    if (pos !== 0) {
+      const exitPx = pos === 1 ? c[n - 1] - slip : c[n - 1] + slip;
+      addTrade(n - 1, epoch[n - 1], exitPx, 'end_of_data');
+      pos = 0; entryLotSize = 0;
+      equity[n - 1] = capital + realized;
+    }
+
+    const finalEquity = equity[n - 1];
+    const totalPnl = finalEquity - capital;
+    const totalReturnPct = capital ? (totalPnl / capital) * 100 : 0;
+    const days = (epoch[n - 1] - epoch[0]) / 86400;
+    const years = days / 365.25;
+    const cagrPct = years > 0 && finalEquity > 0 && capital > 0 ? (Math.pow(finalEquity / capital, 1 / years) - 1) * 100 : 0;
+    let peak = -Infinity, maxDd = 0;
+    for (let i = 0; i < n; i++) {
+      if (equity[i] > peak) peak = equity[i];
+      const dd = peak > 0 ? (equity[i] - peak) / peak : 0;
+      if (dd < maxDd) maxDd = dd;
+    }
+    const exposurePct = n ? (inMarketBars / n) * 100 : 0;
+    const buyHoldPct = n && c[0] ? (c[n - 1] / c[0] - 1) * 100 : 0;
+    let grossProfit = 0, grossLoss = 0, winsCount = 0, lossesCount = 0;
+    let sumAmt = 0, sumWin = 0, sumLoss = 0, sumPts = 0;
+    let curLoss = 0, maxConsecLoss = 0;
+    for (const t of trades) {
+      sumAmt += t.pnl_amount; sumPts += t.pnl_points;
+      if (t.pnl_amount > 0) { winsCount++; grossProfit += t.pnl_amount; sumWin += t.pnl_amount; curLoss = 0; }
+      else if (t.pnl_amount < 0) { lossesCount++; grossLoss += t.pnl_amount; sumLoss += t.pnl_amount; curLoss++; if (curLoss > maxConsecLoss) maxConsecLoss = curLoss; }
+      else curLoss = 0;
+    }
+    const nTrades = trades.length;
+    const winRate = nTrades ? (winsCount / nTrades) * 100 : 0;
+    const profitFactor = grossLoss < 0 ? grossProfit / Math.abs(grossLoss) : null;
+    const avgTrade = nTrades ? sumAmt / nTrades : 0;
+    const avgWin = winsCount ? sumWin / winsCount : 0;
+    const avgLoss = lossesCount ? sumLoss / lossesCount : 0;
+    const stats = {
+      net_pnl: round2(totalPnl), total_points: round2(nTrades ? sumPts : 0),
+      return_pct: round2(totalReturnPct), cagr_pct: round2(cagrPct),
+      max_drawdown_pct: round2(maxDd * 100), trades: nTrades,
+      win_rate: round2(winRate), wins: winsCount, losses: lossesCount,
+      profit_factor: profitFactor === null ? null : roundN(profitFactor, 3),
+      avg_trade: round2(avgTrade), avg_win: round2(avgWin), avg_loss: round2(avgLoss),
+      max_consec_losses: maxConsecLoss, exposure_pct: round2(exposurePct),
+      buy_hold_pct: round2(buyHoldPct), final_equity: round2(finalEquity),
+      capital: capital, bars_tested: n, years: round2(years),
+    };
+
+    const chartStart = Math.max(0, n - MAX_CHART_BARS);
+    const chartBars = n - chartStart;
+    const bars = new Array(chartBars);
+    for (let k = 0; k < chartBars; k++) {
+      const i = chartStart + k;
+      bars[k] = [epoch[i], round2(o[i]), round2(h[i]), round2(l[i]), round2(c[i])];
+    }
+    const markers = [];
+    for (const t of trades) {
+      const ei = t.entry_idx, xi = t.exit_idx;
+      if (ei >= chartStart) markers.push({ time: epoch[ei], position: t.side === 'long' ? 'belowBar' : 'aboveBar', color: t.side === 'long' ? '#26a69a' : '#ef5350', shape: t.side === 'long' ? 'arrowUp' : 'arrowDown', text: t.side === 'long' ? 'L' : 'S' });
+      if (xi >= chartStart) markers.push({ time: epoch[xi], position: t.side === 'long' ? 'aboveBar' : 'belowBar', color: '#8b949e', shape: 'circle', text: 'X' });
+    }
+    markers.sort((a, b) => (a.time - b.time) || ((a.text === 'X' ? 1 : 0) - (b.text === 'X' ? 1 : 0)));
+    const chart = {
+      bars, ema1: [], ema2: [], ema3: [],
+      st_fast_up: [], st_fast_down: [], st_slow_up: [], st_slow_down: [],
+      rsi_day: [], rsi_15: [],
+      chart_start_time: epoch[chartStart], chart_bars: chartBars,
+      total_bars: n, truncated: chartStart > 0, markers,
+    };
+
+    const equityCurve = [];
+    if (n > MAX_EQUITY_POINTS) {
+      let last = -1;
+      for (let k = 0; k < MAX_EQUITY_POINTS; k++) {
+        const idx2 = Math.round(k * (n - 1) / (MAX_EQUITY_POINTS - 1));
+        if (idx2 !== last) { equityCurve.push([epoch[idx2], round2(equity[idx2])]); last = idx2; }
+      }
+    } else {
+      for (let i = 0; i < n; i++) equityCurve.push([epoch[i], round2(equity[i])]);
+    }
+    const publicTrades = trades.map((t) => ({
+      side: t.side, signal_time: t.signal_time, entry_time: t.entry_time, entry_price: t.entry_price,
+      exit_time: t.exit_time, exit_price: t.exit_price,
+      pnl_points: t.pnl_points, pnl_amount: t.pnl_amount,
+      max_fav_points: t.max_fav_points, max_adv_points: t.max_adv_points,
+      lot_size: t.lot_size,
+      bars_held: t.bars_held, exit_reason: t.exit_reason,
+    }));
+    const meta = {
+      timeframe: tf, from: p.start, to: p.end,
+      bars_tested: n, chart_bars: chartBars, chart_truncated: chartStart > 0,
+      first_bar: fmtWall(epoch[0], tf === '1D'),
+      last_bar: fmtWall(epoch[n - 1], tf === '1D'),
+      params: Object.assign({}, p),
+    };
     return { meta, stats, chart, equity: equityCurve, trades: publicTrades };
   }
 
