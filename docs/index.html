@@ -20,6 +20,12 @@
     <form id="controls" autocomplete="off" novalidate>
       <section class="control-group">
         <h3>Data &amp; execution</h3>
+        <label>Strategy
+          <select id="strategy">
+            <option value="supertrend">Supertrend</option>
+            <option value="mtf_rsi">Multi-Timeframe RSI</option>
+          </select>
+        </label>
         <div class="row two">
           <label>Timeframe
             <select id="timeframe"></select>
@@ -297,7 +303,7 @@
               <select id="mtfb_tf1">
                 <option value="1D" selected>1D (Daily)</option>
                 <option value="240m">4H</option>
-                <option value="60m">1H</option>
+                <option value="60m">60m</option>
                 <option value="30m">30m</option>
                 <option value="15m">15m</option>
                 <option value="5m">5m</option>
@@ -315,7 +321,7 @@
               <select id="mtfb_tf2">
                 <option value="1D">1D (Daily)</option>
                 <option value="240m" selected>4H</option>
-                <option value="60m">1H</option>
+                <option value="60m">60m</option>
                 <option value="30m">30m</option>
                 <option value="15m">15m</option>
                 <option value="5m">5m</option>
@@ -332,8 +338,7 @@
             <label>Timeframe
               <select id="mtfb_tf3">
                 <option value="1D">1D (Daily)</option>
-                <option value="240m">4H</option>
-                <option value="60m" selected>1H</option>
+                <option value="60m" selected>60m</option>
                 <option value="30m">30m</option>
                 <option value="15m">15m</option>
                 <option value="5m">5m</option>
@@ -351,7 +356,7 @@
               <select id="mtfb_tf4">
                 <option value="1D">1D (Daily)</option>
                 <option value="240m">4H</option>
-                <option value="60m">1H</option>
+                <option value="60m">60m</option>
                 <option value="30m" selected>30m</option>
                 <option value="15m">15m</option>
                 <option value="5m">5m</option>
@@ -369,7 +374,7 @@
               <select id="mtfb_tf5">
                 <option value="1D">1D (Daily)</option>
                 <option value="240m">4H</option>
-                <option value="60m">1H</option>
+                <option value="60m">60m</option>
                 <option value="30m">30m</option>
                 <option value="15m" selected>15m</option>
                 <option value="5m">5m</option>
@@ -387,7 +392,7 @@
               <select id="mtfb_tf6">
                 <option value="1D">1D (Daily)</option>
                 <option value="240m">4H</option>
-                <option value="60m">1H</option>
+                <option value="60m">60m</option>
                 <option value="30m">30m</option>
                 <option value="15m">15m</option>
                 <option value="5m" selected>5m</option>
@@ -440,7 +445,7 @@
 
       <section class="control-group" id="minerSection">
         <h3>Strategy miner</h3>
-        <p class="hint">Searches timeframes, exits, Supertrend, EMA, RSI, stop and target settings. Keeps the best sets below. Press again to refine them.</p>
+        <p class="hint">Searches Supertrend and Multi-Timeframe RSI strategies with all timeframes, exits, filters, stop and target settings. Keeps all saved sets below. Press again to refine them.</p>
         <label>Min trades to keep a set
           <input type="number" id="mineMinTrades" step="1" min="1" max="500" value="15">
         </label>
@@ -483,7 +488,10 @@
           <h2>Mined strategies</h2>
           <p id="mineSummary" class="muted small">No mined strategies yet.</p>
         </div>
-        <button type="button" id="mineClearBtn" class="btn ghost small-btn" disabled>Clear saved</button>
+        <div class="actions" style="margin-top:0">
+          <button type="button" id="mineDownloadBtn" class="btn ghost small-btn" disabled>Download CSV</button>
+          <button type="button" id="mineClearBtn" class="btn ghost small-btn" disabled>Clear saved</button>
+        </div>
       </div>
       <div class="table-wrap">
         <table id="mineTable">
