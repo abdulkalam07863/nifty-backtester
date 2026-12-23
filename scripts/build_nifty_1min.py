@@ -184,13 +184,13 @@ def overlap_stats(a, t):
         'close_mean_abs': m['dclose'].mean(),
         'close_median_abs': m['dclose'].median(),
         'close_p99_abs': m['dclose'].quantile(0.99),
-        'close_max_abrÇ: m['dclose'].max(),
+        'close_max_abs': m['dclose'].max(),
         'close_exact_pct': (m['dclose'] < 0.001).mean() * 100,
         'close_within_0_05_pct': (m['dclose'] <= 0.05).mean() * 100,
         'close_within_0_5_pct': (m['dclose'] <= 0.5).mean() * 100,
         'close_gt_1': int((m['dclose'] > 1).sum()),
         'close_gt_10': int((m['dclose'] > 10).sum()),
-        'ohlc_max_abrÇ: max(m['dclose'].max(), m['dhigh'].max(), m['dlow'].max(), m['dopen'].max()),
+        'ohlc_max_abs': max(m['dclose'].max(), m['dhigh'].max(), m['dlow'].max(), m['dopen'].max()),
     }
     worst = m.nlargest(5, 'dclose')[['timestamp', 'open_a', 'high_a', 'low_a', 'close_a',
                                      'open_t', 'high_t', 'low_t', 'close_t', 'dclose']]
@@ -274,10 +274,10 @@ pq = os.path.join(OUT, 'nifty_1min_2007_2026.parquet')
 cs = os.path.join(OUT, 'nifty_1min_2007_2026.csv')
 final[SAVE_COLS].to_parquet(pq, index=False)
 out_csv = final[SAVE_COLS].copy()
-out_csv['timestamp'] = out_csv.timestamp'].dt.strftime('%Y-%m-%d %H:%M:%S')
+out_csv['timestamp'] = out_csv['timestamp'].dt.strftime('%Y-%m-%d %H:%M:%S')
 out_csv.to_csv(cs, index=False, float_format='%.6g')
 
-# ----------------------------------------------------------------- quality checks
+# ---------------------------------------------------------------- quality checks
 # OHLC validity
 o, h, l, c = final['open'].values, final['high'].values, final['low'].values, final['close'].values
 eps = 1e-9
@@ -330,11 +330,11 @@ for d, g in grp:
         max_gap = max((b - a + 1 for a, b in gaps), default=0)
         status = 'ok' if missing == 0 else 'missing_minutes'
         rows.append((d, dow, int(regular_bars), 0, first, last, exp, missing,
-                    round(100 * missing / exp, 2), max_gap, sources, status))
+                     round(100 * missing / exp, 2), max_gap, sources, status))
     else:
         # split into segments separated by > 30 minutes
         def m2i(t):
-            return int(t[:2])) * 60 + int(t[3:])
+            return int(t[:2]) * 60 + int(t[3:])
         idx = sorted(m2i(t) for t in times)
         segs = [[idx[0]]]
         for v in idx[1:]:
@@ -366,15 +366,12 @@ for d, g in grp:
                 max_gap = max(max_gap, cur[1] - cur[0] + 1)
         expected_txt = ','.join(f'{s[0]//60:02d}:{s[0]%60:02d}-{s[-1]//60:02d}:{s[-1]%60:02d}' for s in segs)
         rows.append((d, dow, 0, n, first, last, expected_txt, internal_missing,
-                    np.nan, max_gap, sources,
-                    'special_ok' if internal_missing == 0 else 'special_gaps'))
+                     np.nan, max_gap, sources,
+                     'special_ok' if internal_missing == 0 else 'special_gaps'))
 summary = pd.DataFrame(rows, columns=[
-    'date', 'day_of_week', 'megular_bars', 'special_bars', 'first_bar', 'last_bar',
-    'expected_bars_or_window', 'missing_bars', 'missing_pct', 'max_gap_minutes_',
-    'source', 'close', 'status'])
-summary['date_iso'] = summary['date'].str[:4]  + '-' + summary['date'].str[4:6] + '-' + summary['date'].str[6:]
-summary['date_iso'] = summary['date'].str[:4] + '-' + summary['date'].str[4:6] + '-' + summary['date'].str[6:]
-summary['date_iso'] = summary['date'].str[:4] + '-' + summary['date'].str[4:6] + '-' + summary['date'].str[6:]
+    'date', 'day_of_week', 'regular_bars', 'special_bars', 'first_bar', 'last_bar',
+    'expected_bars_or_window', 'missing_bars', 'missing_pct', 'max_gap_minutes',
+    'source', 'status'])
 summary['date_iso'] = summary['date'].str[:4] + '-' + summary['date'].str[4:6] + '-' + summary['date'].str[6:]
 summary['year'] = summary['date'].str[:4]
 summary.to_csv(os.path.join(OUT, 'daily_session_summary.csv'), index=False)
@@ -386,8 +383,14 @@ reg_summary = summary[summary['status'] != 'special_ok']
 reg_only = summary[~summary['status'].str.startswith('special')]
 spec_only = summary[summary['status'].str.startswith('special')]
 
-# missing days from NSE bhavcopy validation
-bhav = pd.read_csv(os.path.join(OUT, 'bhavcopy_presence.csv'))
+# missing days from NSE bhavcopy validation (optional; the build must still work
+# in CI where the manually captured bhavcopy_presence.csv is not committed)
+bhav_path = os.path.join(OUT, 'bhavcopy_presence.csv')
+has_bhav = os.path.exists(bhav_path)
+if has_bhav:
+    bhav = pd.read_csv(bhav_path)
+else:
+    bhav = pd.DataFrame(columns=['date', 'day_of_week', 'status', 'has_bhavcopy', 'note'])
 miss = bhav[bhav['has_bhavcopy'] == True].copy()
 miss['day_of_week'] = pd.to_datetime(miss['date']).dt.day_name()
 miss['note'] = np.where(miss['date'].isin(DIWALI_LIKELY),
@@ -395,7 +398,7 @@ miss['note'] = np.where(miss['date'].isin(DIWALI_LIKELY),
                         'NSE trading day (bhavcopy exists) - no 1-min bars')
 # 2009-10-17 was a Saturday Diwali/Muhurat date; NSE bhavcopy exists (verified with curl), but it is
 # not part of the weekday scan above, so add it explicitly.
-if '2009-10-17' not in set(miss['date']):
+if has_bhav and '2009-10-17' not in set(miss['date']):
     miss = pd.concat([miss, pd.DataFrame([{
         'date': '2009-10-17', 'day_of_week': 'Saturday', 'status': 200, 'has_bhavcopy': True,
         'note': 'Diwali date (Saturday); bhavcopy exists (likely Muhurat/short session) - no 1-min bars'}])], ignore_index=True)
@@ -446,7 +449,7 @@ A('- `output/nifty_1min_2007_2026.parquet` â€” merged 1-minute candles (recommen
 A('- `output/nifty_1min_2007_2026.csv` â€” same data as CSV')
 A('- `output/daily_session_summary.csv` â€” bars, missing minutes and status for every date')
 A('- `output/minute_gaps.csv` â€” every missing-minute run')
-A('- `output/missing_trading_days.csv` â€” NSE trading days with no 1-min data')
+A('- `output/missing_trading_days.csv` â€” NSE trading days with no 1-minute data')
 A('- `output/bhavcopy_presence.csv` â€” NSE bhavcopy check for every weekday with no data\n')
 A('## Dataset summary\n')
 A(f'- Rows: {len(final):,}')
@@ -469,16 +472,19 @@ for _, r in year_tbl.iterrows():
 A('')
 A('## Completeness checks\n')
 A('### Missing trading days\n')
-A(f'NSE bhavcopy archives were checked for all {len(bhav)} weekdays from 2007-01-01 to 2026-12-18 that have no 1-minute data. '
-  f'{len(holidays)} have no bhavcopy (market holidays); 53 have a bhavcopy. A separate check found one more: Saturday 2009-10-17 (Diwali) also has a bhavcopy. '
-  f'So {len(miss)} dates were trading days with no 1-minute bars in either source:')
-for y, g in miss.groupby(miss['date'].str[:4]):
-    A(f'- **{y} ({len(g)})**: ' + ', '.join(d[4:] if False else d for d in g['date']))
-A('')
-A(f'Of these {len(miss)} days, {len(DIWALI_LIKELY)} are Diwali dates (' + ', '.join(sorted(DIWALI_LIKELY)) + '). '
-  'NSE had a bhavcopy on those dates, most likely from a short Muhurat session. '
-  f'The other {len(miss) - len(DIWALI_LIKELY)} are normal-session trading days. All {len(miss)} are absent from both 1-minute sources. '
-  'The weekday scan covered weekdays; 2009-10-17 (Saturday) was added after a separate bhavcopy check.\n')
+if has_bhav:
+    A(f'NSE bhavcopy archives were checked for all {len(bhav)} weekdays from 2007-01-01 to 2026-12-18 that have no 1-minute data. '
+      f'{len(holidays)} have no bhavcopy (market holidays); 53 have a bhavcopy. A separate check found one more: Saturday 2009-10-17 (Diwali) also has a bhavcopy. '
+      f'So {len(miss)} dates were trading days with no 1-minute bars in either source:')
+    for y, g in miss.groupby(miss['date'].str[:4]):
+        A(f'- **{y} ({len(g)})**: ' + ', '.join(d[4:] if False else d for d in g['date']))
+    A('')
+    A(f'Of these {len(miss)} days, {len(DIWALI_LIKELY)} are Diwali dates (' + ', '.join(sorted(DIWALI_LIKELY)) + '). '
+      'NSE had a bhavcopy on those dates, most likely from a short Muhurat session. '
+      f'The other {len(miss) - len(DIWALI_LIKELY)} are normal-session trading days. All {len(miss)} are absent from both 1-minute sources. '
+      'The weekday scan covered weekdays; 2009-10-17 (Saturday) was added after a separate bhavcopy check.\n')
+else:
+    A('NSE bhavcopy files were not available for this build, so the missing-trading-day list is skipped.\n')
 A('### Missing minutes inside regular sessions\n')
 A(f'- Regular trading days in the file: {len(reg_only):,}')
 A(f'- Regular days with zero missing minutes: {int((reg_only["missing_bars"] == 0).sum()):,}')
@@ -510,9 +516,9 @@ if bad_ohlc.sum():
 A('')
 A('### Source overlap: aeron7 vs technovusin (same canonical timestamps)\n')
 A(f'- Overlap range: {ov["start"]:%Y-%m-%d %H:%M} to {ov["end"]:%Y-%m-%d %H:%M}; {ov["bars"]:,} common bars on {ov["dates"]:,} dates')
-A(f'- Close difference: mean {ov["close_mean_abrÇ:.4f}, median {ov["somedian_abs"]:.4f}, 99th percentile {ov["some99_abrÇ:.3f}, max {ov["some_max_abs"]:.3f}')
-A(f'- Max absolute difference across O/H/L/C: {ov["ohlc_max_abrÇ:.3f}')
-A(f'- Close within 0.001: {ov["close_exact_pct"]:.2f}% of bars; within 0.05: {ov["close_within_0_05_pct"]:.2f}%; within 0.5: {ov["close_within_0_5_pct"]:.2f}%; above 1.0: {ov["some_gt_1"]}; above 10: {ov["close_gt_10"]}')
+A(f'- Close difference: mean {ov["close_mean_abs"]:.4f}, median {ov["close_median_abs"]:.4f}, 99th percentile {ov["close_p99_abs"]:.3f}, max {ov["close_max_abs"]:.3f}')
+A(f'- Max absolute difference across O/H/L/C: {ov["ohlc_max_abs"]:.3f}')
+A(f'- Close within 0.001: {ov["close_exact_pct"]:.2f}% of bars; within 0.05: {ov["close_within_0_05_pct"]:.2f}%; within 0.5: {ov["close_within_0_5_pct"]:.2f}%; above 1.0: {ov["close_gt_1"]}; above 10: {ov["close_gt_10"]}')
 A(f'- In the overlap range, dates only in aeron7: {len(aeron_only_dates_in_overlap)}; dates only in technovusin: {len(tech_only_dates_in_overlap)}')
 if aeron_only_dates_in_overlap:
     A('  - aeron7-only dates: ' + ', '.join(aeron_only_dates_in_overlap))
@@ -544,7 +550,7 @@ A('')
 A('| timestamp | source | open | high | low | close | range % of close |')
 A('|---|---|---:|---:|---:|---:|---:|')
 for _, r in final.nlargest(12, 'rng_pct').iterrows():
-    A(f'| {r["timestamp"]:%Y-%m-%d %H:%M} | {r["source"]} | {r["open"]:.2f} | {r["higg"]:.2f} | {r["low"]:.2f} | {r["close"]:.2f} | {r["rng_pct"]:.2f} |')
+    A(f'| {r["timestamp"]:%Y-%m-%d %H:%M} | {r["source"]} | {r["open"]:.2f} | {r["high"]:.2f} | {r["low"]:.2f} | {r["close"]:.2f} | {r["rng_pct"]:.2f} |')
 A('')
 A('### Notes on source cleaning\n')
 A(f'- aeron7: {aeron_files} files read, {aeron_raw_rows:,} raw rows. Many files are duplicates of the same dates (monthly copies, consolidated copies, a few mislabelled folders). For each date, one file was used: the one with the most valid-session rows. Duplicate timestamps were removed. Off-session rows (pre-open prints at 09:08, post-close prints at 15:31â€“16:39) were dropped, except evening Muhurat bars.')
