@@ -634,6 +634,7 @@
     const n = hi - lo;
 
     const epoch = base.epoch.subarray(lo, hi);
+    const closeEpoch = base.closeEpoch.subarray(lo, hi);
     const o = base.open.subarray(lo, hi);
     const h = base.high.subarray(lo, hi);
     const l = base.low.subarray(lo, hi);
@@ -706,7 +707,7 @@
           else if (targetPrice && l[i] <= targetPrice) { exitPx = targetPrice; reason = 'target'; }
         }
         if (exitPx !== null) {
-          addTrade(i, epoch[i], exitPx, reason);
+          addTrade(i, closeEpoch[i], exitPx, reason);
           pos = 0; entryLotSize = 0; slPrice = 0; targetPrice = 0;
         }
       }
@@ -869,6 +870,7 @@
     const n = hi - lo;
 
     const epoch = base.epoch.subarray(lo, hi);
+    const closeEpoch = base.closeEpoch.subarray(lo, hi);
     const o = base.open.subarray(lo, hi);
     const h = base.high.subarray(lo, hi);
     const l = base.low.subarray(lo, hi);
@@ -982,7 +984,7 @@
           if (lastOfDay2) { exitPx = c[i]; reason = 'session_close'; }
         }
         if (exitPx !== null) {
-          addTrade(i, epoch[i], exitPx, reason);
+          addTrade(i, closeEpoch[i], exitPx, reason);
           pos = 0; entryLotSize = 0; slPrice = 0; targetPrice = 0; consec = 0;
         }
       }
@@ -1163,6 +1165,7 @@
 
     const n = hi - lo;
     const epoch = base.epoch.subarray(lo, hi);
+    const closeEpoch = base.closeEpoch.subarray(lo, hi);
     const o = base.open.subarray(lo, hi);
     const h = base.high.subarray(lo, hi);
     const l = base.low.subarray(lo, hi);
@@ -1358,7 +1361,7 @@
           const advExit = long ? (entryPrice - exitPx) : (exitPx - entryPrice);
           if (favExit > maxFav) maxFav = favExit;
           if (advExit > maxAdv) maxAdv = advExit;
-          addTrade(i, epoch[i], exitPx, reason);
+          addTrade(i, closeEpoch[i], exitPx, reason);
           pos = 0;
           entryLotSize = 0;
           slPrice = 0;
@@ -1602,6 +1605,7 @@
     const n = hi - lo;
 
     const epoch = base.epoch.subarray(lo, hi);
+    const closeEpoch = base.closeEpoch.subarray(lo, hi);
     const o = base.open.subarray(lo, hi);
     const h = base.high.subarray(lo, hi);
     const l = base.low.subarray(lo, hi);
@@ -1691,7 +1695,7 @@
           else if (!long && l[i] <= targetPrice) { exitPx = targetPrice; reason = 'target'; }
         }
         if (exitPx !== null) {
-          addTrade(i, epoch[i], exitPx, reason);
+          addTrade(i, closeEpoch[i], exitPx, reason);
           pos = 0; entryLotSize = 0; slPrice = 0; targetPrice = 0;
         }
       }

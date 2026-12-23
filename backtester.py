@@ -465,6 +465,7 @@ class BacktestEngine:
 
         ts = full['timestamp'].to_numpy()[idx]
         dates = full['date'].to_numpy()[idx]
+        close_ts = full['close_time'].to_numpy()[idx]
         o = full['open'].to_numpy(dtype='float64')[idx]
         h = full['high'].to_numpy(dtype='float64')[idx]
         l = full['low'].to_numpy(dtype='float64')[idx]
@@ -671,7 +672,7 @@ class BacktestEngine:
                         max_fav = float(fav_exit)
                     if adv_exit > max_adv:
                         max_adv = float(adv_exit)
-                    add_trade(i, ts[i], exit_px, reason)
+                    add_trade(i, close_ts[i], exit_px, reason)
                     pos = 0
                     entry_lot_size = 0
                     sl_price = 0.0
@@ -898,6 +899,7 @@ class BacktestEngine:
 
         full = self.get_bars(tf).sort_values('timestamp').reset_index(drop=True)
         ts_all = full['timestamp'].to_numpy()
+        close_ts_all = full['close_time'].to_numpy()
         o_all = full['open'].to_numpy(dtype='float64')
         h_all = full['high'].to_numpy(dtype='float64')
         l_all = full['low'].to_numpy(dtype='float64')
@@ -916,6 +918,7 @@ class BacktestEngine:
 
         # map arrays to selected range (keep full for warmup? use idx slice)
         ts = ts_all[idx]
+        close_ts = close_ts_all[idx]
         o = o_all[idx]
         h = h_all[idx]
         l = l_all[idx]
@@ -1071,7 +1074,7 @@ class BacktestEngine:
                     if last_of_day:
                         exit_px = c[i]; reason = 'session_close'
                 if exit_px is not None:
-                    add_trade(i, ts[i], exit_px, reason)
+                    add_trade(i, close_ts[i], exit_px, reason)
                     pos = 0
                     entry_lot_size = 0
                     sl_price = 0.0
@@ -1154,6 +1157,7 @@ class BacktestEngine:
 
         full = self.get_bars(tf).sort_values('timestamp').reset_index(drop=True)
         ts_all = full['timestamp'].to_numpy()
+        close_ts_all = full['close_time'].to_numpy()
         o_all = full['open'].to_numpy(dtype='float64')
         h_all = full['high'].to_numpy(dtype='float64')
         l_all = full['low'].to_numpy(dtype='float64')
@@ -1259,6 +1263,7 @@ class BacktestEngine:
             raise ValueError('No bars in the selected date range.')
 
         ts = ts_all[idx]
+        close_ts = close_ts_all[idx]
         o = o_all[idx]
         h = h_all[idx]
         l = l_all[idx]
@@ -1357,7 +1362,7 @@ class BacktestEngine:
                     elif target_price and l[i] <= target_price:
                         exit_px = target_price; reason = 'target'
                 if exit_px is not None:
-                    add_trade(i, ts[i], exit_px, reason)
+                    add_trade(i, close_ts[i], exit_px, reason)
                     pos = 0
                     entry_lot_size = 0
                     sl_price = 0.0
@@ -1580,6 +1585,7 @@ class BacktestEngine:
         # map to selected range
         dates_all = full['date'].to_numpy()
         ts_all = full['timestamp'].to_numpy()
+        close_ts_all = full['close_time'].to_numpy()
         o_all = full['open'].to_numpy(dtype='float64')
         h_all = full['high'].to_numpy(dtype='float64')
         l_all = full['low'].to_numpy(dtype='float64')
@@ -1591,6 +1597,7 @@ class BacktestEngine:
             raise ValueError('No bars in the selected date range.')
 
         ts = ts_all[idx]
+        close_ts = close_ts_all[idx]
         o = o_all[idx]
         h = h_all[idx]
         l = l_all[idx]
@@ -1696,7 +1703,7 @@ class BacktestEngine:
                     elif (not long) and l[i] <= target_price:
                         exit_px = target_price; reason = 'target'
                 if exit_px is not None:
-                    add_trade(i, ts[i], exit_px, reason)
+                    add_trade(i, close_ts[i], exit_px, reason)
                     pos = 0
                     entry_lot_size = 0
                     sl_price = 0.0
@@ -1963,6 +1970,7 @@ class BacktestEngine:
 
         dates_all = full['date'].to_numpy()
         ts_all = full['timestamp'].to_numpy()
+        close_ts_all = full['close_time'].to_numpy()
         o_all = full['open'].to_numpy(dtype='float64')
         h_all = full['high'].to_numpy(dtype='float64')
         l_all = full['low'].to_numpy(dtype='float64')
@@ -1973,6 +1981,7 @@ class BacktestEngine:
             raise ValueError('No bars in the selected date range.')
         n = len(idx)
         ts = ts_all[idx]
+        close_ts = close_ts_all[idx]
         o = o_all[idx]
         h = h_all[idx]
         l = l_all[idx]
@@ -2095,7 +2104,7 @@ class BacktestEngine:
                         max_fav = float(fav_exit)
                     if adv_exit > max_adv:
                         max_adv = float(adv_exit)
-                    add_trade(i, ts[i], exit_px, reason)
+                    add_trade(i, close_ts[i], exit_px, reason)
                     pos = 0
                     entry_lot_size = 0
                     sl_price = 0.0
