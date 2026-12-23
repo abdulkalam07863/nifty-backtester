@@ -97,6 +97,7 @@
       } catch (e) { /* fall through to local */ }
     }
     saved = loadLocalSaved();
+    if (saved.length && currentUserId && db) persist();
   }
 
   function persist() {
