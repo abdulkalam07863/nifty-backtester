@@ -121,7 +121,10 @@
         const bars = parseBars(buf);
         tfCache.set(tf, bars);
         return bars;
-      })();
+      })().catch((e) => {
+        fetchPromiseCache.delete(tf);
+        throw e;
+      });
       fetchPromiseCache.set(tf, pr);
     }
     return fetchPromiseCache.get(tf);
@@ -828,11 +831,13 @@
     } else {
       for (let i = 0; i < n; i++) equityCurve.push([epoch[i], round2(equity[i])]);
     }
-    const publicTrades = trades.map((t) => ({
+        const publicTrades = trades.map((t) => ({
       side: t.side, entry_time: t.entry_time, entry_price: t.entry_price,
       exit_time: t.exit_time, exit_price: t.exit_price,
       pnl_points: t.pnl_points, pnl_amount: t.pnl_amount,
-      lot_size: t.lot_size, bars_held: t.bars_held, exit_reason: t.exit_reason,
+      max_fav_points: t.max_fav_points, max_adv_points: t.max_adv_points,
+      lot_size: t.lot_size,
+      bars_held: t.bars_held, exit_reason: t.exit_reason,
     }));
     const meta = {
       timeframe: tf, from: p.start, to: p.end,
@@ -1110,11 +1115,13 @@
     } else {
       for (let i = 0; i < n; i++) equityCurve.push([epoch[i], round2(equity[i])]);
     }
-    const publicTrades = trades.map((t) => ({
+        const publicTrades = trades.map((t) => ({
       side: t.side, entry_time: t.entry_time, entry_price: t.entry_price,
       exit_time: t.exit_time, exit_price: t.exit_price,
       pnl_points: t.pnl_points, pnl_amount: t.pnl_amount,
-      lot_size: t.lot_size, bars_held: t.bars_held, exit_reason: t.exit_reason,
+      max_fav_points: t.max_fav_points, max_adv_points: t.max_adv_points,
+      lot_size: t.lot_size,
+      bars_held: t.bars_held, exit_reason: t.exit_reason,
     }));
     const meta = {
       timeframe: tf, from: p.start, to: p.end,
@@ -1298,7 +1305,7 @@
         entryIdx = i;
         entryEpoch = epoch[i];
         entryLotSize = niftyLotSize(epoch[i]);
-        if (p.exit_mode === 'candle_buffer') slPrice = pos === 1 ? pendingSignalLow + p.sl_points : pendingSignalHigh + p.sl_points;
+        if (p.exit_mode === 'candle_buffer') slPrice = pos === 1 ? pendingSignalLow - p.sl_points : pendingSignalHigh + p.sl_points;
         else if (p.use_sl) slPrice = pos === 1 ? entryPrice - p.sl_points : entryPrice + p.sl_points;
         else slPrice = 0;
         maxFav = 0; maxAdv = 0;
@@ -1529,6 +1536,7 @@
       side: t.side, entry_time: t.entry_time, entry_price: t.entry_price,
       exit_time: t.exit_time, exit_price: t.exit_price,
       pnl_points: t.pnl_points, pnl_amount: t.pnl_amount,
+      max_fav_points: t.max_fav_points, max_adv_points: t.max_adv_points,
       lot_size: t.lot_size,
       bars_held: t.bars_held, exit_reason: t.exit_reason,
     }));
@@ -1796,11 +1804,13 @@
     } else {
       for (let i = 0; i < n; i++) equityCurve.push([epoch[i], round2(equity[i])]);
     }
-    const publicTrades = trades.map((t) => ({
+        const publicTrades = trades.map((t) => ({
       side: t.side, entry_time: t.entry_time, entry_price: t.entry_price,
       exit_time: t.exit_time, exit_price: t.exit_price,
       pnl_points: t.pnl_points, pnl_amount: t.pnl_amount,
-      lot_size: t.lot_size, bars_held: t.bars_held, exit_reason: t.exit_reason,
+      max_fav_points: t.max_fav_points, max_adv_points: t.max_adv_points,
+      lot_size: t.lot_size,
+      bars_held: t.bars_held, exit_reason: t.exit_reason,
     }));
     const meta = {
       timeframe: tf, from: p.start, to: p.end,

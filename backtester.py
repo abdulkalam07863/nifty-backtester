@@ -550,6 +550,10 @@ class BacktestEngine:
         trail_price = 0.0
         pending_entry = 0
         pending_exit = False
+        pending_signal_low = 0.0
+        pending_signal_high = 0.0
+        max_fav = 0.0
+        max_adv = 0.0
         realized = 0.0
         trades = []
 
@@ -567,6 +571,8 @@ class BacktestEngine:
                 'exit_price': round(float(exit_price), 2),
                 'pnl_points': round(float(pnl_pts), 2),
                 'pnl_amount': round(float(pnl_amt), 2),
+                'max_fav_points': round(float(max_fav), 2),
+                'max_adv_points': round(float(max_adv), 2),
                 'lot_size': int(lot_size),
                 'bars_held': int(exit_idx - entry_idx),
                 'exit_reason': reason,
@@ -579,6 +585,13 @@ class BacktestEngine:
             if pending_exit and pos != 0:
                 exit_px = o[i] - slip if pos == 1 else o[i] + slip
                 reason_pe = 'ema_break' if p.get('strategy') == 'triple_ema' else 'supertrend_flip'
+                long = pos == 1
+                fav_exit = (exit_px - entry_price) if long else (entry_price - exit_px)
+                adv_exit = (entry_price - exit_px) if long else (exit_px - entry_price)
+                if fav_exit > max_fav:
+                    max_fav = float(fav_exit)
+                if adv_exit > max_adv:
+                    max_adv = float(adv_exit)
                 add_trade(i, ts[i], exit_px, reason_pe)
                 pos = 0
                 entry_lot_size = 0
@@ -593,7 +606,7 @@ class BacktestEngine:
                 entry_ts = ts[i]
                 entry_lot_size = nifty_lot_size(ts[i])
                 if p['exit_mode'] == 'candle_buffer':
-                    sl_price = (float(pending['signal_low']) + float(p['sl_points'])) if pos == 1 else (float(pending['signal_high']) + float(p['sl_points']))
+                    sl_price = (float(pending_signal_low) - float(p['sl_points'])) if pos == 1 else (float(pending_signal_high) + float(p['sl_points']))
                 elif p['use_sl']:
                     sl_price = (entry_price - float(p['sl_points'])) if pos == 1 else (entry_price + float(p['sl_points']))
                 else:
@@ -603,6 +616,8 @@ class BacktestEngine:
                     a = float(atr_trail[i])
                     if np.isfinite(a):
                         trail_price = (entry_price - float(p['atr_trail_mult']) * a) if pos == 1 else (entry_price + float(p['atr_trail_mult']) * a)
+                max_fav = 0.0
+                max_adv = 0.0
                 pending_entry = 0
 
             # Immediate exits: stop loss, target, Supertrend trail, ATR trail.
@@ -648,12 +663,27 @@ class BacktestEngine:
                                 exit_px = float(trail_price)
                                 reason = 'atr_trail'
                 if exit_px is not None:
+                    long = pos == 1
+                    fav_exit = (exit_px - entry_price) if long else (entry_price - exit_px)
+                    adv_exit = (entry_price - exit_px) if long else (exit_px - entry_price)
+                    if fav_exit > max_fav:
+                        max_fav = float(fav_exit)
+                    if adv_exit > max_adv:
+                        max_adv = float(adv_exit)
                     add_trade(i, ts[i], exit_px, reason)
                     pos = 0
                     entry_lot_size = 0
                     sl_price = 0.0
                     target_price = 0.0
                     trail_price = 0.0
+                else:
+                    long = pos == 1
+                    fav = (float(h[i]) - entry_price) if long else (entry_price - float(l[i]))
+                    adv = (entry_price - float(l[i])) if long else (float(h[i]) - entry_price)
+                    if fav > max_fav:
+                        max_fav = float(fav)
+                    if adv > max_adv:
+                        max_adv = float(adv)
 
             pos_arr[i] = pos
             unreal = pos * (c[i] - entry_price) * qty_lots * entry_lot_size if pos != 0 else 0.0
@@ -678,12 +708,23 @@ class BacktestEngine:
             else:
                 if long_ok[i]:
                     pending_entry = 1
+                    pending_signal_low = float(l[i])
+                    pending_signal_high = float(h[i])
                 elif short_ok[i]:
                     pending_entry = -1
+                    pending_signal_low = float(l[i])
+                    pending_signal_high = float(h[i])
 
         # Close any open position at the last bar's close.
         if pos != 0:
             exit_px = c[-1] - slip if pos == 1 else c[-1] + slip
+            long = pos == 1
+            fav_exit = (exit_px - entry_price) if long else (entry_price - exit_px)
+            adv_exit = (entry_price - exit_px) if long else (exit_px - entry_price)
+            if fav_exit > max_fav:
+                max_fav = float(fav_exit)
+            if adv_exit > max_adv:
+                max_adv = float(adv_exit)
             add_trade(n - 1, ts[-1], exit_px, 'end_of_data')
             pos = 0
             entry_lot_size = 0
@@ -814,12 +855,15 @@ class BacktestEngine:
         for t in trades:
             public_trades.append({
                 'side': t['side'],
+                'signal_time': t.get('signal_time'),
                 'entry_time': t['entry_time'],
                 'entry_price': t['entry_price'],
                 'exit_time': t['exit_time'],
                 'exit_price': t['exit_price'],
                 'pnl_points': t['pnl_points'],
                 'pnl_amount': t['pnl_amount'],
+                'max_fav_points': t.get('max_fav_points'),
+                'max_adv_points': t.get('max_adv_points'),
                 'lot_size': t['lot_size'],
                 'bars_held': t['bars_held'],
                 'exit_reason': t['exit_reason'],
@@ -1809,12 +1853,15 @@ class BacktestEngine:
         for t in trades:
             public_trades.append({
                 'side': t['side'],
+                'signal_time': t.get('signal_time'),
                 'entry_time': t['entry_time'],
                 'entry_price': t['entry_price'],
                 'exit_time': t['exit_time'],
                 'exit_price': t['exit_price'],
                 'pnl_points': t['pnl_points'],
                 'pnl_amount': t['pnl_amount'],
+                'max_fav_points': t.get('max_fav_points'),
+                'max_adv_points': t.get('max_adv_points'),
                 'lot_size': t['lot_size'],
                 'bars_held': t['bars_held'],
                 'exit_reason': t['exit_reason'],

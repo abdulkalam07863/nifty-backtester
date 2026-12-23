@@ -1,0 +1,19 @@
+{
+  "name": "fe82887a217593368130372f",
+  "version": "1.0.0",
+  "description": "A browser-based backtester for NIFTY 50 using 1-minute spot data from 2007 to 2026. The site is fully static: the data and backtest engine run in the browser, so it is hosted free on GitHub Pages.",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "convex": "^1.52.0"
+  }
+}

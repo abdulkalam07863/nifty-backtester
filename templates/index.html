@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NIFTY 50 Backtester</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">N</div>
+      <div>
+        <h1>NIFTY 50 Backtester</h1>
+        <p>1-minute data · 2007–2026</p>
+      </div>
+    </div>
+
+    <form id="controls" autocomplete="off" novalidate>
+      <section class="control-group">
+        <h3>Data &amp; execution</h3>
+        <div class="row two">
+          <label>Timeframe
+            <select id="timeframe"></select>
+          </label>
+          <label>Direction
+            <select id="direction">
+              <option value="both">Long &amp; short</option>
+              <option value="long">Long only</option>
+              <option value="short">Short only</option>
+            </select>
+          </label>
+        </div>
+        <div class="row two">
+          <label>From
+            <input type="date" id="start" required>
+          </label>
+          <label>To
+            <input type="date" id="end" required>
+          </label>
+        </div>
+        <label>Strategy
+          <select id="strategy">
+            <option value="supertrend">Supertrend (default)</option>
+            <option value="triple_ema">Triple-EMA trend following</option>
+            <option value="heikin_ashi_adx_rsi">Heikin Ashi + ADX + RSI</option>
+            <option value="amberfs">AmberFS (Blue/Red ST)</option>
+          </select>
+        </label>
+        <label>Exit rule
+          <select id="exit_mode">
+            <option value="fast">Fast Supertrend flip</option>
+            <option value="slow">Slow Supertrend flip</option>
+            <option value="supertrend_trail">Supertrend trailing</option>
+            <option value="atr_trail">ATR trailing</option>
+          </select>
+        </label>
+        <p class="hint">Signals use the bar close. Orders fill at the next bar open. Positions can carry across sessions.</p>
+      </section>
+
+      <section class="control-group">
+        <h3>Supertrend 1 <label class="toggle"><input type="checkbox" id="use_st1" checked><span>Use</span></label></h3>
+        <div class="row two">
+          <label>Multiplier
+            <input type="number" id="st1_mult" step="any" min="0.05" max="50" value="4.1">
+          </label>
+          <label>Period (ATR)
+            <input type="number" id="st1_period" step="1" min="1" max="200" value="10">
+          </label>
+        </div>
+      </section>
+
+      <section class="control-group">
+        <h3>Supertrend 2 <label class="toggle"><input type="checkbox" id="use_st2" checked><span>Use</span></label></h3>
+        <div class="row two">
+          <label>Multiplier
+            <input type="number" id="st2_mult" step="any" min="0.05" max="50" value="5.6">
+          </label>
+          <label>Period (ATR)
+            <input type="number" id="st2_period" step="1" min="1" max="200" value="10">
+          </label>
+        </div>
+      </section>
+
+      <section class="control-group">
+        <h3>EMAs <label class="toggle"><input type="checkbox" id="use_ema" checked><span>Use</span></label></h3>
+        <div class="row three">
+          <label>EMA 1
+            <input type="number" id="ema1" step="1" min="1" max="500" value="20">
+          </label>
+          <label>EMA 2
+            <input type="number" id="ema2" step="1" min="1" max="500" value="50">
+          </label>
+          <label>EMA 3
+            <input type="number" id="ema3" step="1" min="1" max="500" value="100">
+          </label>
+        </div>
+        <p class="hint">Long filter: EMA 1 &gt; EMA 2 &gt; EMA 3 and close above EMA 1. Short is the reverse.</p>
+      </section>
+
+      <section class="control-group">
+        <h3>RSI filters</h3>
+        <div class="row two">
+          <label>RSI period
+            <input type="number" id="rsi_period" step="1" min="2" max="100" value="14">
+          </label>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="use_rsi_day" checked><span>Daily RSI (1D)</span></label>
+          <div class="row two">
+            <label>Long if above
+              <input type="number" id="rsi_day_long" step="any" min="0" max="100" value="50">
+            </label>
+            <label>Short if below
+              <input type="number" id="rsi_day_short" step="any" min="0" max="100" value="50">
+            </label>
+          </div>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="use_rsi_15" checked><span>15-minute RSI</span></label>
+          <div class="row two">
+            <label>Long if above
+              <input type="number" id="rsi_15_long" step="any" min="0" max="100" value="50">
+            </label>
+            <label>Short if below
+              <input type="number" id="rsi_15_short" step="any" min="0" max="100" value="50">
+            </label>
+          </div>
+        </div>
+        <p class="hint">Higher-timeframe RSI values are mapped only after their candle closes.</p>
+      </section>
+
+      <section class="control-group">
+        <h3>Account</h3>
+        <div class="row two">
+          <label>Capital (₹)
+            <input type="number" id="capital" step="any" min="1" value="100000">
+          </label>
+          <label>Lots
+            <input type="number" id="qty" step="any" min="0.0001" value="1">
+          </label>
+        </div>
+        <div class="row two">
+          <label>Slippage (points / side)
+            <input type="number" id="slippage" step="any" min="0" value="0">
+          </label>
+        </div>
+      </section>
+
+      <section class="control-group">
+        <h3>Risk management</h3>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="use_sl"><span>Stop loss (points)</span></label>
+          <input type="number" id="sl_points" step="any" min="0.0001" value="50" disabled>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="use_target"><span>Target (points)</span></label>
+          <input type="number" id="target_points" step="any" min="0.0001" value="100" disabled>
+        </div>
+        <div class="row two">
+          <label>ATR trail period
+            <input type="number" id="atr_trail_period" step="1" min="1" max="200" value="14" disabled>
+          </label>
+          <label>ATR trail mult
+            <input type="number" id="atr_trail_mult" step="any" min="0.05" max="50" value="2" disabled>
+          </label>
+        </div>
+      </section>
+
+      <div class="actions sticky-actions">
+        <button type="submit" id="runBtn" class="btn primary">Run backtest</button>
+        <button type="button" id="resetBtn" class="btn ghost">Reset</button>
+      </div>
+    </form>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h2 id="pageTitle">Backtest dashboard</h2>
+        <p id="metaLine" class="muted">Loading data…</p>
+      </div>
+      <div class="topbar-right">
+        <span class="chip" id="dataChip">Data: loading</span>
+        <span class="chip accent" id="statusChip">Idle</span>
+      </div>
+    </header>
+
+    <div id="errorBox" class="banner error hidden" role="alert"></div>
+
+    <section id="statsGrid" class="stats-grid" aria-live="polite"></section>
+
+    <section class="card chart-card">
+      <div class="card-head">
+        <div>
+          <h2>Price, Supertrends &amp; EMAs</h2>
+          <p id="chartNote" class="muted small"></p>
+        </div>
+        <div class="legend">
+          <span><i class="dot" style="background:#26a69a"></i>Supertrend 1 (fast)</span>
+          <span><i class="dot" style="background:#ffa726"></i>Supertrend 2 (slow)</span>
+          <span><i class="dot" style="background:#42a5f5"></i>EMA 1</span>
+          <span><i class="dot" style="background:#ab47bc"></i>EMA 2</span>
+          <span><i class="dot" style="background:#ffca28"></i>EMA 3</span>
+        </div>
+      </div>
+      <div id="priceChart" class="chart price-chart"></div>
+    </section>
+
+    <div class="grid-2">
+      <section class="card">
+        <div class="card-head">
+          <h2>Equity curve</h2>
+          <p class="muted small">Mark-to-market at bar close</p>
+        </div>
+        <div id="equityChart" class="chart small-chart"></div>
+      </section>
+      <section class="card">
+        <div class="card-head">
+          <h2>RSI</h2>
+          <div class="legend">
+            <span><i class="dot" style="background:#f59e0b"></i>Daily RSI</span>
+            <span><i class="dot" style="background:#38bdf8"></i>15m RSI</span>
+          </div>
+        </div>
+        <div id="rsiChart" class="chart small-chart"></div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>Trades</h2>
+          <p id="tradeCount" class="muted small"></p>
+        </div>
+        <button type="button" id="downloadTrades" class="btn ghost small-btn" disabled>Download CSV</button>
+      </div>
+      <div class="table-wrap">
+        <table id="tradesTable">
+          <thead>
+          <tr>
+            <th>#</th>
+            <th>Side</th>
+            <th>Entry time</th>
+            <th class="num">Entry</th>
+            <th>Exit time</th>
+            <th class="num">Exit</th>
+            <th class="num">Points</th>
+            <th class="num">P&amp;L (₹)</th>
+            <th class="num">Bars</th>
+            <th>Exit reason</th>
+          </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>Backtest uses NIFTY 50 spot 1-minute data (aeron7 + technovusin merged).</span>
+      <span>For research only. Not investment advice.</span>
+    </footer>
+  </main>
+</div>
+
+<script src="{{ url_for('static', filename='vendor/lightweight-charts.standalone.production.js') }}"></script>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

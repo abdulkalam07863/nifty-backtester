@@ -1,0 +1,9 @@
+# Local environment and generated data (the Pages workflow builds docs/data/)
+.venv/
+__pycache__/
+*.pyc
+/data/
+/output/
+/docs/data/
+/docs/static/vendor/
+*.log
