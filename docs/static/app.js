@@ -95,18 +95,48 @@
   }
 
   // ------------------------------------------------------------ config + defaults
+  function minusOneMonth(dateStr) {
+    const parts = String(dateStr || '').split('-').map(Number);
+    if (parts.length !== 3 || parts.some((x) => !Number.isFinite(x))) return dateStr;
+    let y = parts[0], m = parts[1] - 1, d = parts[2];
+    if (m < 1) { m = 12; y -= 1; }
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    if (d > lastDay) d = lastDay;
+    return y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  }
+
+  function defaultRange() {
+    const end = config && config.data_end ? config.data_end : '';
+    let start = end ? minusOneMonth(end) : '';
+    if (config && config.data_start && start < config.data_start) start = config.data_start;
+    return { start: start, end: end };
+  }
+
+  function updateDataControls() {
+    if (!config) return;
+    for (const id of ['start', 'end']) {
+      if ($(id)) { $(id).min = config.data_start; $(id).max = config.data_end; }
+    }
+    const chip = $('dataChip');
+    if (chip) {
+      chip.textContent = 'Data: ' + config.data_start + ' → ' + config.data_end;
+      chip.title = 'Latest data loads automatically' + (config.built_at ? '. Last built: ' + config.built_at : '') + '.';
+    }
+  }
+
   function applyDefaults() {
     if (!config) return;
     const d = config.defaults;
+    const range = defaultRange();
     for (const key of FIELD_IDS) {
       const el = $(key);
       if (!el) continue;
       if (BOOLS.has(key)) {
         if (d[key] !== undefined) el.checked = !!d[key];
       } else if (key === 'start') {
-        el.value = d.start < config.data_start ? config.data_start : d.start;
+        el.value = range.start;
       } else if (key === 'end') {
-        el.value = d.end > config.data_end ? config.data_end : d.end;
+        el.value = range.end;
       } else if (d[key] !== undefined) {
         el.value = d[key];
       }
@@ -220,7 +250,8 @@
       },
       rightPriceScale: { borderColor: '#223443', scaleMargins: { top: 0.08, bottom: 0.08 } },
       timeScale: {
-        borderColor: '#223443', timeVisible: intraday,
+        borderColor: '#223443',
+        timeVisible: intraday,
         secondsVisible: false,
         rightOffset: 4,
         barSpacing: 6,
@@ -549,6 +580,89 @@
     renderTrades(data);
   }
 
+  // ------------------------------------------------------------ auto data update
+  function dataVersion(meta) {
+    if (!meta) return '';
+    return JSON.stringify([meta.data_start, meta.data_end, meta.built_at || '', meta.counts || null, meta.storage || null]);
+  }
+
+  let dataCheckBusy = false;
+  let dataWatchStarted = false;
+
+  function setFormParams(params) {
+    if (!params) return;
+    for (const key of FIELD_IDS) {
+      const el = $(key);
+      if (!el || params[key] === undefined) continue;
+      if (BOOLS.has(key)) el.checked = !!params[key];
+      else el.value = params[key];
+    }
+    updateDisabledInputs();
+  }
+
+  // After a data reload, put the form back as the user left it.
+  function restoreAfterDataReload() {
+    let savedParams = null;
+    let followLatest = false;
+    try {
+      const raw = sessionStorage.getItem('niftyDataReload');
+      sessionStorage.removeItem('niftyDataReload');
+      const saved = raw ? JSON.parse(raw) : null;
+      if (saved && saved.params) {
+        savedParams = Object.assign({}, saved.params);
+        followLatest = !!saved.followLatest;
+      }
+    } catch (e) { savedParams = null; }
+    if (!savedParams) return false;
+    if (followLatest) {
+      const range = defaultRange();
+      savedParams.start = range.start;
+      savedParams.end = range.end;
+    } else {
+      if (savedParams.end > config.data_end) savedParams.end = config.data_end;
+      if (savedParams.start < config.data_start) savedParams.start = config.data_start;
+    }
+    setFormParams(savedParams);
+    const chip = $('dataChip');
+    if (chip) chip.textContent = 'Data: ' + config.data_start + ' → ' + config.data_end + ' (updated)';
+    return true;
+  }
+
+  // Ask the server for new data. If the data changed, reload with fresh files and keep the form.
+  async function checkDataUpdate() {
+    if (!config || dataCheckBusy) return false;
+    if (typeof document !== 'undefined' && document.hidden) return false;
+    if ($('runBtn') && $('runBtn').disabled) return false;
+    const mineBtn = $('mineBtn');
+    if (mineBtn && mineBtn.disabled) return false;
+    if (!window.NiftyAuth || !window.NiftyAuth.fetchMeta) return false;
+    dataCheckBusy = true;
+    try {
+      const fresh = await window.NiftyAuth.fetchMeta(true);
+      if (!fresh || !fresh.data_end || dataVersion(fresh) === dataVersion(config)) return false;
+      const params = collectParams();
+      const followLatest = !params.end || params.end >= config.data_end;
+      try { sessionStorage.setItem('niftyDataReload', JSON.stringify({ params: params, followLatest: followLatest })); } catch (e) {}
+      const chip = $('dataChip');
+      if (chip) chip.textContent = 'Data: ' + config.data_start + ' → ' + fresh.data_end + ' (new data, reloading…)';
+      setStatus('Updating data…', 'busy');
+      window.location.reload();
+      return true;
+    } catch (e) {
+      return false;
+    } finally {
+      dataCheckBusy = false;
+    }
+  }
+
+  function startDataWatch() {
+    if (dataWatchStarted) return;
+    dataWatchStarted = true;
+    setInterval(checkDataUpdate, 5 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkDataUpdate(); });
+    window.addEventListener('focus', checkDataUpdate);
+  }
+
   async function init() {
     try {
       config = await window.NiftyAuth.fetchMeta();
@@ -560,12 +674,9 @@
         opt.textContent = tf === '1D' ? '1D (Daily)' : tf;
         tfSel.appendChild(opt);
       });
-      for (const id of ['start', 'end']) {
-        $(id).min = config.data_start;
-        $(id).max = config.data_end;
-      }
-      $('dataChip').textContent = 'Data: ' + config.data_start + ' → ' + config.data_end;
+      updateDataControls();
       applyDefaults();
+      restoreAfterDataReload();
     } catch (err) {
       showError('Could not load app data index: ' + err.message);
       setStatus('Error', 'err');
@@ -584,24 +695,16 @@
       if (el) el.addEventListener('change', updateDisabledInputs);
     }
 
-
+    startDataWatch();
     await runBacktest();
   }
 
   // Expose a small API so the strategy miner can read and load parameter sets.
   window.NiftyApp = {
     getParams: collectParams,
-    applyParams: function (params) {
-      if (!params) return;
-      for (const key of FIELD_IDS) {
-        const el = $(key);
-        if (!el || params[key] === undefined) continue;
-        if (BOOLS.has(key)) el.checked = !!params[key];
-        else el.value = params[key];
-      }
-      updateDisabledInputs();
-    },
+    applyParams: setFormParams,
     run: function () { return runBacktest(); },
+    checkDataUpdate: checkDataUpdate,
   };
 
   window.addEventListener('nifty:authed', function () { init(); });
