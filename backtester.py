@@ -567,6 +567,7 @@ class BacktestEngine:
             realized += pnl_amt
             trades.append({
                 'side': 'long' if pos == 1 else 'short',
+                'signal_time': (pd.Timestamp(ts[entry_idx - 1]).strftime(time_fmt) if entry_idx > 0 else pd.Timestamp(entry_ts).strftime(time_fmt)),
                 'entry_time': pd.Timestamp(entry_ts).strftime(time_fmt),
                 'entry_price': round(float(entry_price), 2),
                 'exit_time': pd.Timestamp(exit_ts).strftime(time_fmt),
@@ -989,6 +990,7 @@ class BacktestEngine:
             realized += pnl_amt
             trades.append({
                 'side': 'long' if pos == 1 else 'short',
+                'signal_time': (pd.Timestamp(ts[entry_idx - 1]).strftime(time_fmt) if entry_idx > 0 else pd.Timestamp(entry_ts).strftime(time_fmt)),
                 'entry_time': pd.Timestamp(entry_ts).strftime(time_fmt),
                 'entry_price': round(float(entry_price), 2),
                 'exit_time': pd.Timestamp(exit_ts).strftime(time_fmt),
@@ -1309,6 +1311,7 @@ class BacktestEngine:
             realized += pnl_amt
             trades.append({
                 'side': 'long' if pos == 1 else 'short',
+                'signal_time': (pd.Timestamp(ts[entry_idx - 1]).strftime(time_fmt) if entry_idx > 0 else pd.Timestamp(entry_ts).strftime(time_fmt)),
                 'entry_time': pd.Timestamp(entry_ts).strftime(time_fmt),
                 'entry_price': round(float(entry_price), 2),
                 'exit_time': pd.Timestamp(exit_ts).strftime(time_fmt),
@@ -1648,6 +1651,7 @@ class BacktestEngine:
             realized += pnl_amt
             trades.append({
                 'side': 'long' if pos == 1 else 'short',
+                'signal_time': (pd.Timestamp(ts[entry_idx - 1]).strftime(time_fmt) if entry_idx > 0 else pd.Timestamp(entry_ts).strftime(time_fmt)),
                 'entry_time': pd.Timestamp(entry_ts).strftime(time_fmt),
                 'entry_price': round(float(entry_price), 2),
                 'exit_time': pd.Timestamp(exit_ts).strftime(time_fmt),
@@ -2035,6 +2039,7 @@ class BacktestEngine:
             trades.append({
                 'side': 'long' if pos == 1 else 'short',
                 'signal_time': pd.Timestamp(signal_ts).strftime(time_fmt),
+                'signal_time': (pd.Timestamp(ts[entry_idx - 1]).strftime(time_fmt) if entry_idx > 0 else pd.Timestamp(entry_ts).strftime(time_fmt)),
                 'entry_time': pd.Timestamp(entry_ts).strftime(time_fmt),
                 'entry_price': round(float(entry_price), 2),
                 'exit_time': pd.Timestamp(exit_ts).strftime(time_fmt),

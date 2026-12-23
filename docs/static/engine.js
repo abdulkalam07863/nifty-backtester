@@ -666,6 +666,7 @@
       realized += pnlAmt;
       trades.push({
         side: pos === 1 ? 'long' : 'short',
+        signal_time: entryIdx > 0 ? fmtWall(epoch[entryIdx - 1], tf === '1D') : fmtWall(entryEpoch, tf === '1D'),
         entry_time: fmtWall(entryEpoch, tf === '1D'),
         entry_price: round2(entryPrice),
         exit_time: fmtWall(exitEpoch, tf === '1D'),
@@ -833,7 +834,7 @@
       for (let i = 0; i < n; i++) equityCurve.push([epoch[i], round2(equity[i])]);
     }
         const publicTrades = trades.map((t) => ({
-      side: t.side, entry_time: t.entry_time, entry_price: t.entry_price,
+      side: t.side, signal_time: t.signal_time, entry_time: t.entry_time, entry_price: t.entry_price,
       exit_time: t.exit_time, exit_price: t.exit_price,
       pnl_points: t.pnl_points, pnl_amount: t.pnl_amount,
       max_fav_points: t.max_fav_points, max_adv_points: t.max_adv_points,
@@ -932,6 +933,7 @@
       realized += pnlAmt;
       trades.push({
         side: pos === 1 ? 'long' : 'short',
+        signal_time: entryIdx > 0 ? fmtWall(epoch[entryIdx - 1], false) : fmtWall(entryEpoch, false),
         entry_time: fmtWall(entryEpoch, false),
         entry_price: round2(entryPrice),
         exit_time: fmtWall(exitEpoch, false),
@@ -1118,7 +1120,7 @@
       for (let i = 0; i < n; i++) equityCurve.push([epoch[i], round2(equity[i])]);
     }
         const publicTrades = trades.map((t) => ({
-      side: t.side, entry_time: t.entry_time, entry_price: t.entry_price,
+      side: t.side, signal_time: t.signal_time, entry_time: t.entry_time, entry_price: t.entry_price,
       exit_time: t.exit_time, exit_price: t.exit_price,
       pnl_points: t.pnl_points, pnl_amount: t.pnl_amount,
       max_fav_points: t.max_fav_points, max_adv_points: t.max_adv_points,
@@ -1274,6 +1276,7 @@
       realized += pnlAmt;
       trades.push({
         side: pos === 1 ? 'long' : 'short',
+        signal_time: entryIdx > 0 ? fmtWall(epoch[entryIdx - 1], tf === '1D') : fmtWall(entryEpoch, tf === '1D'),
         entry_time: fmtWall(entryEpoch, tf === '1D'),
         entry_price: round2(entryPrice),
         exit_time: fmtWall(exitEpoch, tf === '1D'),
@@ -1536,7 +1539,7 @@
     }
 
     const publicTrades = trades.map((t) => ({
-      side: t.side, entry_time: t.entry_time, entry_price: t.entry_price,
+      side: t.side, signal_time: t.signal_time, entry_time: t.entry_time, entry_price: t.entry_price,
       exit_time: t.exit_time, exit_price: t.exit_price,
       pnl_points: t.pnl_points, pnl_amount: t.pnl_amount,
       max_fav_points: t.max_fav_points, max_adv_points: t.max_adv_points,
@@ -1654,6 +1657,7 @@
       realized += pnlAmt;
       trades.push({
         side: pos === 1 ? 'long' : 'short',
+        signal_time: entryIdx > 0 ? fmtWall(epoch[entryIdx - 1], tf === '1D') : fmtWall(entryEpoch, tf === '1D'),
         entry_time: fmtWall(entryEpoch, tf === '1D'),
         entry_price: round2(entryPrice),
         exit_time: fmtWall(exitEpoch, tf === '1D'),
@@ -1809,7 +1813,7 @@
       for (let i = 0; i < n; i++) equityCurve.push([epoch[i], round2(equity[i])]);
     }
         const publicTrades = trades.map((t) => ({
-      side: t.side, entry_time: t.entry_time, entry_price: t.entry_price,
+      side: t.side, signal_time: t.signal_time, entry_time: t.entry_time, entry_price: t.entry_price,
       exit_time: t.exit_time, exit_price: t.exit_price,
       pnl_points: t.pnl_points, pnl_amount: t.pnl_amount,
       max_fav_points: t.max_fav_points, max_adv_points: t.max_adv_points,
