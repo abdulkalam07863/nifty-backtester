@@ -220,8 +220,7 @@
       },
       rightPriceScale: { borderColor: '#223443', scaleMargins: { top: 0.08, bottom: 0.08 } },
       timeScale: {
-        borderColor: '#223443',
-        timeVisible: intraday,
+        borderColor: '#223443', timeVisible: intraday,
         secondsVisible: false,
         rightOffset: 4,
         barSpacing: 6,
@@ -588,6 +587,22 @@
 
     await runBacktest();
   }
+
+  // Expose a small API so the strategy miner can read and load parameter sets.
+  window.NiftyApp = {
+    getParams: collectParams,
+    applyParams: function (params) {
+      if (!params) return;
+      for (const key of FIELD_IDS) {
+        const el = $(key);
+        if (!el || params[key] === undefined) continue;
+        if (BOOLS.has(key)) el.checked = !!params[key];
+        else el.value = params[key];
+      }
+      updateDisabledInputs();
+    },
+    run: function () { return runBacktest(); },
+  };
 
   window.addEventListener('nifty:authed', function () { init(); });
   // If auth already resolved before this script ran:
