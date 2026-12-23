@@ -60,21 +60,52 @@
     'emaProfile', 'emaMode', 'rsiMode', 'rsiLevelDay', 'rsiLevel15', 'rsiP', 'sl', 'tgt', 'atrM', 'atrP'];
   const MTF_KEYS = ['tf', 'dir', 'sl', 'tgt'].concat(MTF_SLOT_KEYS);
 
-  let saved = loadSaved();
+  let saved = [];
+  let currentUserId = null;
   let winRateThreshold = 0;
   let mining = false;
   let stopRequested = false;
 
   // ------------------------------------------------------------ storage
-  function loadSaved() {
+  const db = (typeof firebase !== 'undefined' && firebase.firestore) ? firebase.firestore() : null;
+
+  function loadLocalSaved() {
     try {
       const raw = localStorage.getItem(STORE_KEY);
       const arr = raw ? JSON.parse(raw) : [];
       return Array.isArray(arr) ? arr : [];
     } catch (e) { return []; }
   }
+
+  async function loadSaved() {
+    saved = [];
+    currentUserId = null;
+    let user = null;
+    try { user = await window.NiftyAuth.me(); } catch (e) { user = null; }
+    if (user) currentUserId = user.id;
+    if (user && db) {
+      try {
+        const doc = await db.collection('users').doc(user.id).collection('miner').doc('saved').get();
+        if (doc.exists) {
+          const items = doc.data() && doc.data().items;
+          if (Array.isArray(items)) {
+            saved = items;
+            try { localStorage.setItem(STORE_KEY, JSON.stringify(saved)); } catch (e) {}
+            return;
+          }
+        }
+      } catch (e) { /* fall through to local */ }
+    }
+    saved = loadLocalSaved();
+  }
+
   function persist() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(saved)); } catch (e) { /* storage full or blocked */ }
+    if (currentUserId && db) {
+      db.collection('users').doc(currentUserId).collection('miner').doc('saved')
+        .set({ items: saved }, { merge: true })
+        .catch(() => { /* ignore */ });
+    }
   }
 
   // ------------------------------------------------------------ genome helpers
@@ -730,7 +761,7 @@
   }
 
   // ------------------------------------------------------------ init
-  function init() {
+  async function init() {
     if (!$('mineBtn')) return;
     $('mineBtn').addEventListener('click', runMining);
     $('mineStopBtn').addEventListener('click', () => { stopRequested = true; setMineStatus('Stopping after the current run…'); });
@@ -751,12 +782,20 @@
       if (typeof window.confirm === 'function' && !window.confirm('Remove all ' + saved.length + ' saved mined strategies?')) return;
       saved = []; persist(); renderSaved(false);
     });
+    await loadSaved();
     renderSaved(false);
   }
+
+  // Reload saved strategies when the user signs in.
+  window.addEventListener('nifty:authed', async function () {
+    await loadSaved();
+    renderSaved(false);
+  });
 
   // Exposed for tests and for the console.
   window.NiftyMiner = {
     run: runMining,
+    loadSaved: loadSaved,
     getSaved: () => saved.slice(),
     clear: () => { saved = []; persist(); renderSaved(false); },
     downloadCsv: downloadSavedCsv,

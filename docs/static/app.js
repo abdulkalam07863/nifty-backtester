@@ -683,6 +683,7 @@
       const reloaded = restoreAfterDataReload();
       if (!reloaded && window.NiftyMiner && typeof window.NiftyMiner.getSaved === 'function') {
         try {
+          if (typeof window.NiftyMiner.loadSaved === 'function') await window.NiftyMiner.loadSaved();
           if (typeof window.NiftyMiner.sortMinedByWinRate === 'function') window.NiftyMiner.sortMinedByWinRate();
           const saved = window.NiftyMiner.getSaved();
           if (Array.isArray(saved) && saved.length && saved[0].params) {
