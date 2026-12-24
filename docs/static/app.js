@@ -28,6 +28,7 @@
     'pivot_use1', 'pivot_tf1', 'pivot_rule1', 'pivot_use2', 'pivot_tf2', 'pivot_rule2',
     'pivot_use3', 'pivot_tf3', 'pivot_rule3', 'pivot_use4', 'pivot_tf4', 'pivot_rule4',
     'pivot_use5', 'pivot_tf5', 'pivot_rule5',
+    'pob_buy_level', 'pob_sell_level', 'pob_target_long', 'pob_target_short', 'pob_stop_points',
   ];
   const NUMERIC = new Set([
     'st1_mult', 'st1_period', 'st2_mult', 'st2_period',
@@ -41,6 +42,7 @@
     'mtf_rsi_period4', 'mtf_rsi_long4', 'mtf_rsi_short4',
     'mtf_rsi_period5', 'mtf_rsi_long5', 'mtf_rsi_short5',
     'cpr_width1', 'cpr_width2', 'cpr_width3', 'cpr_width4', 'cpr_width5',
+    'pob_buy_level', 'pob_sell_level', 'pob_target_long', 'pob_target_short', 'pob_stop_points',
   ]);
   const BOOLS = new Set(['use_st1', 'use_st2', 'use_ema1', 'use_ema2', 'use_ema3', 'use_rsi_day', 'use_rsi_15', 'use_sl', 'use_target',
     'mtf_rsi_use1', 'mtf_rsi_use2', 'mtf_rsi_use3', 'mtf_rsi_use4', 'mtf_rsi_use5',
@@ -228,6 +230,14 @@
     const atrOn = !!(exitEl && exitEl.value === 'atr_trail');
     if ($('atr_trail_period')) $('atr_trail_period').disabled = !atrOn;
     if ($('atr_trail_mult')) $('atr_trail_mult').disabled = !atrOn;
+    updatePobVisibility();
+  }
+
+  function updatePobVisibility() {
+    const el = $('pobSection');
+    if (!el) return;
+    const strat = $('strategy');
+    el.style.display = (strat && strat.value === 'pob') ? '' : 'none';
   }
 
   function collectParams() {
@@ -258,6 +268,7 @@
     for (const [k, label] of nums) {
       if (!Number.isFinite(p[k])) return label + ' must be a number.';
     }
+    if (p.strategy === 'pob' && !(p.pob_buy_level || p.pob_sell_level)) return 'Enter at least one POB buy or sell level.';
     if (p.capital <= 0) return 'Capital must be positive.';
     if (p.qty <= 0) return 'Lots must be positive.';
     if (p.slippage < 0) return 'Slippage cannot be negative.';
@@ -568,6 +579,35 @@
     URL.revokeObjectURL(url);
   }
 
+  async function runAiAnalysis() {
+    const out = $('aiOutput');
+    if (!lastResult) { if (out) out.textContent = 'Run a backtest first.'; return; }
+    const key = ($('geminiKey') && $('geminiKey').value || localStorage.getItem('geminiKey') || '').trim();
+    if ($('geminiKey') && $('geminiKey').value) localStorage.setItem('geminiKey', $('geminiKey').value.trim());
+    if (!key) { if (out) out.textContent = 'Enter a Gemini API key.'; return; }
+    const model = ($('geminiModel') && $('geminiModel').value) || 'gemini-1.5-flash';
+    if (out) out.textContent = 'Analyzing…';
+    const stats = lastResult.stats;
+    const meta = lastResult.meta;
+    const trades = lastResult.trades || [];
+    const top = trades.slice(0, 20).map((t, i) => `${i + 1}. ${t.side} entry ${t.entry_price} exit ${t.exit_price} points ${t.pnl_points} reason ${t.exit_reason}`).join('\n');
+    const prompt = `You are a trading backtest analyst. Analyze this NIFTY backtest result.\n\nStrategy: ${meta.params && meta.params.strategy}\nTimeframe: ${meta.timeframe}\nFrom: ${meta.first_bar} To: ${meta.last_bar}\nBars tested: ${meta.bars_tested}\nNet P&L: ${stats.net_pnl}\nReturn %: ${stats.return_pct}\nMax drawdown %: ${stats.max_drawdown_pct}\nTrades: ${stats.trades}\nWin rate: ${stats.win_rate}%\nProfit factor: ${stats.profit_factor}\nAvg trade: ${stats.avg_trade}\nExposure %: ${stats.exposure_pct}\n\nFirst 20 trades:\n${top}\n\nGive a short verdict, main risks, and 3 practical next steps. Keep it under 200 words.`;
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error((data && data.error && data.error.message) || resp.statusText);
+      const text = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
+      if (out) out.textContent = text || 'No response.';
+    } catch (e) {
+      if (out) out.textContent = 'Error: ' + (e && e.message ? e.message : e);
+    }
+  }
+
   // ------------------------------------------------------------ run
   async function runBacktest(ev) {
     if (ev) ev.preventDefault();
@@ -604,6 +644,7 @@
       : ' · RSI filters off';
     const isCpr = params.strategy === 'cpr' || params.indicator_mode === 'cpr';
     const isPivot = params.strategy === 'pivot' || params.indicator_mode === 'pivot';
+    const isPob = params.strategy === 'pob';
     if (isCpr) {
       const f = [];
       for (let i = 1; i <= 5; i++) {
@@ -614,6 +655,15 @@
       $('metaLine').textContent =
         'Tested ' + meta.bars_tested.toLocaleString('en-IN') + ' bars from ' + meta.first_bar +
         ' to ' + meta.last_bar + ' · CPR ' + (f.length ? f.join(' + ') : 'off');
+    } else if (isPob) {
+      const f = [];
+      if (params.pob_buy_level) f.push('buy>' + params.pob_buy_level);
+      if (params.pob_sell_level) f.push('sell<' + params.pob_sell_level);
+      if (params.pob_target_long) f.push('target ' + params.pob_target_long);
+      if (params.pob_target_short) f.push('short target ' + params.pob_target_short);
+      $('metaLine').textContent =
+        'Tested ' + meta.bars_tested.toLocaleString('en-IN') + ' bars from ' + meta.first_bar +
+        ' to ' + meta.last_bar + ' · POB ' + (f.length ? f.join(' · ') : 'levels');
     } else if (isPivot) {
       const f = [];
       for (let i = 1; i <= 5; i++) {
@@ -786,6 +836,10 @@
     $('controls').addEventListener('submit', runBacktest);
     $('resetBtn').addEventListener('click', () => { applyDefaults(); hideError(); runBacktest(); });
     $('downloadTrades').addEventListener('click', downloadCsv);
+    const aiBtn = $('aiAnalyzeBtn');
+    if (aiBtn) aiBtn.addEventListener('click', runAiAnalysis);
+    const keyEl = $('geminiKey');
+    if (keyEl) keyEl.value = localStorage.getItem('geminiKey') || '';
     ['use_st1', 'use_st2', 'use_ema1', 'use_ema2', 'use_ema3', 'use_rsi_day', 'use_rsi_15', 'use_sl', 'use_target'].forEach((id) => {
       $(id).addEventListener('change', updateDisabledInputs);
     });

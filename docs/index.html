@@ -26,6 +26,7 @@
             <option value="mtf_rsi">Multi-Timeframe RSI</option>
             <option value="cpr">CPR</option>
             <option value="pivot">Pivot</option>
+            <option value="pob">POB (manual levels)</option>
           </select>
         </label>
         <label>Indicator mode
@@ -389,6 +390,32 @@
               </select>
             </label>
           </div>
+        </div>
+      </section>
+
+      <section class="control-group" id="pobSection" style="display:none">
+        <h3>POB manual levels</h3>
+        <p class="hint">Enter Fortune Advisorz POB levels. Long when close is above the buy level. Short when close is below the sell level. Target and stop are fixed price/point values.</p>
+        <div class="row two">
+          <label>Buy above
+            <input type="number" id="pob_buy_level" step="any" value="0">
+          </label>
+          <label>Sell below
+            <input type="number" id="pob_sell_level" step="any" value="0">
+          </label>
+        </div>
+        <div class="row two">
+          <label>Long target
+            <input type="number" id="pob_target_long" step="any" value="0">
+          </label>
+          <label>Short target
+            <input type="number" id="pob_target_short" step="any" value="0">
+          </label>
+        </div>
+        <div class="row two">
+          <label>Stop points
+            <input type="number" id="pob_stop_points" step="any" value="50">
+          </label>
         </div>
       </section>
 
@@ -855,6 +882,28 @@
       </div>
     </section>
 
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>AI analysis (Gemini)</h2>
+          <p class="muted small">Paste your Gemini API key. The key stays in your browser.</p>
+        </div>
+      </div>
+      <div class="row two">
+        <label>Gemini API key
+          <input type="password" id="geminiKey" placeholder="AIza...">
+        </label>
+        <label>Model
+          <select id="geminiModel">
+            <option value="gemini-1.5-flash">gemini-1.5-flash</option>
+            <option value="gemini-1.5-pro">gemini-1.5-pro</option>
+          </select>
+        </label>
+      </div>
+      <button type="button" id="aiAnalyzeBtn" class="btn small-btn">Analyze last backtest</button>
+      <pre id="aiOutput" class="muted small" style="white-space:pre-wrap;max-height:300px;overflow:auto"></pre>
+    </section>
+
     <footer class="footer">
       <span>Backtest uses NIFTY 50 spot 1-minute data (aeron7 + technovusin merged).</span>
       <span>Runs fully in your browser · no server needed.</span>
@@ -871,7 +920,7 @@
 <script src="static/auth.js"></script>
 <script src="static/auth-ui.js"></script>
   <script src="static/engine.js?v=7"></script>
-  <script src="static/app.js?v=8"></script>
+  <script src="static/app.js?v=9"></script>
   <script src="static/miner.js?v=8"></script>
 </body>
 </html>
