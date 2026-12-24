@@ -575,7 +575,7 @@
     }
     if (p.strategy === 'cpr' || p.strategy === 'pivot') p.indicator_mode = p.strategy;
     if (p.indicator_mode === 'cpr' || p.indicator_mode === 'pivot') p.strategy = p.indicator_mode;
-    if (!['supertrend', 'mtf_rsi', 'cpr', 'pivot'].includes(p.strategy)) {
+    if (!['supertrend', 'mtf_rsi', 'cpr', 'pivot', 'pob'].includes(p.strategy)) {
       throw new Error('Strategy must be supertrend, mtf_rsi, cpr or pivot');
     }
     if (!['both', 'long', 'short'].includes(p.direction)) throw new Error('Direction must be both, long or short');
@@ -1243,7 +1243,7 @@
     const p = validateParams(raw);
     if (p.strategy === 'heikin_ashi_adx_rsi') return runHeikinAshi(p);
     if (p.strategy === 'amberfs') return runAmberfs(p);
-    if (p.strategy === 'cpr' || p.strategy === 'pivot') return runLevels(p);
+    if (p.strategy === 'cpr' || p.strategy === 'pivot' || p.strategy === 'pob') return runLevels(p);
     if (p.strategy === 'mtf_rsi') return runMtfRsi(p);
     const tf = p.timeframe;
     const startC = dateIntOf(p.start);
@@ -1663,52 +1663,63 @@
   async function runLevels(p) {
     const tf = p.timeframe;
     const isCpr = p.strategy === 'cpr';
+    const isPob = p.strategy === 'pob';
     const startC = dateIntOf(p.start);
     const endC = dateIntOf(p.end);
 
     const base = await loadTimeframe(tf);
 
-    const slots = [];
-    for (let i = 1; i <= 5; i++) {
-      if (isCpr) {
-        slots.push({
-          idx: i, use: !!p['cpr_use' + i], src: normMtfTf(p['cpr_tf' + i]),
-          width: Number(p['cpr_width' + i]),
-        });
-      } else {
-        slots.push({
-          idx: i, use: !!p['pivot_use' + i], src: normMtfTf(p['pivot_tf' + i]),
-          rule: String(p['pivot_rule' + i] || 'p').toLowerCase(),
-        });
+    const longOkFull = new Uint8Array(base.n).fill(0);
+    const shortOkFull = new Uint8Array(base.n).fill(0);
+    if (isPob) {
+      const buyLevel = Number(p.pob_buy_level) || 0;
+      const sellLevel = Number(p.pob_sell_level) || 0;
+      for (let i = 0; i < base.n; i++) {
+        if (buyLevel !== 0 && base.close[i] > buyLevel) longOkFull[i] = 1;
+        if (sellLevel !== 0 && base.close[i] < sellLevel) shortOkFull[i] = 1;
       }
-    }
-
-    const longOkFull = new Uint8Array(base.n).fill(1);
-    const shortOkFull = new Uint8Array(base.n).fill(1);
-    let anySlot = false;
-    for (const slot of slots) {
-      if (!slot.use) continue;
-      anySlot = true;
-      const srcBars = await loadSourceBars(slot.src);
-      if (isCpr) {
-        const m = getCprMap(base, slot.src, srcBars);
-        const maxW = Number.isFinite(slot.width) ? slot.width : 0;
-        for (let i = 0; i < base.n; i++) {
-          const wOk = maxW <= 0 || (Number.isFinite(m.width[i]) && m.width[i] <= maxW + 1e-9);
-          if (!(wOk && Number.isFinite(m.top[i]) && base.close[i] > m.top[i])) longOkFull[i] = 0;
-          if (!(wOk && Number.isFinite(m.bot[i]) && base.close[i] < m.bot[i])) shortOkFull[i] = 0;
-        }
-      } else {
-        const m = getPivotMap(base, slot.src, srcBars);
-        const lvL = slot.rule === 'r1' ? m.r1 : (slot.rule === 'r2' ? m.r2 : m.p);
-        const lvS = slot.rule === 'r1' ? m.s1 : (slot.rule === 'r2' ? m.s2 : m.p);
-        for (let i = 0; i < base.n; i++) {
-          if (!(Number.isFinite(lvL[i]) && base.close[i] > lvL[i])) longOkFull[i] = 0;
-          if (!(Number.isFinite(lvS[i]) && base.close[i] < lvS[i])) shortOkFull[i] = 0;
+    } else {
+      const slots = [];
+      for (let i = 1; i <= 5; i++) {
+        if (isCpr) {
+          slots.push({
+            idx: i, use: !!p['cpr_use' + i], src: normMtfTf(p['cpr_tf' + i]),
+            width: Number(p['cpr_width' + i]),
+          });
+        } else {
+          slots.push({
+            idx: i, use: !!p['pivot_use' + i], src: normMtfTf(p['pivot_tf' + i]),
+            rule: String(p['pivot_rule' + i] || 'p').toLowerCase(),
+          });
         }
       }
+      longOkFull.fill(1);
+      shortOkFull.fill(1);
+      let anySlot = false;
+      for (const slot of slots) {
+        if (!slot.use) continue;
+        anySlot = true;
+        const srcBars = await loadSourceBars(slot.src);
+        if (isCpr) {
+          const m = getCprMap(base, slot.src, srcBars);
+          const maxW = Number.isFinite(slot.width) ? slot.width : 0;
+          for (let i = 0; i < base.n; i++) {
+            const wOk = maxW <= 0 || (Number.isFinite(m.width[i]) && m.width[i] <= maxW + 1e-9);
+            if (!(wOk && Number.isFinite(m.top[i]) && base.close[i] > m.top[i])) longOkFull[i] = 0;
+            if (!(wOk && Number.isFinite(m.bot[i]) && base.close[i] < m.bot[i])) shortOkFull[i] = 0;
+          }
+        } else {
+          const m = getPivotMap(base, slot.src, srcBars);
+          const lvL = slot.rule === 'r1' ? m.r1 : (slot.rule === 'r2' ? m.r2 : m.p);
+          const lvS = slot.rule === 'r1' ? m.s1 : (slot.rule === 'r2' ? m.s2 : m.p);
+          for (let i = 0; i < base.n; i++) {
+            if (!(Number.isFinite(lvL[i]) && base.close[i] > lvL[i])) longOkFull[i] = 0;
+            if (!(Number.isFinite(lvS[i]) && base.close[i] < lvS[i])) shortOkFull[i] = 0;
+          }
+        }
+      }
+      if (!anySlot) { longOkFull.fill(0); shortOkFull.fill(0); }
     }
-    if (!anySlot) { longOkFull.fill(0); shortOkFull.fill(0); }
 
     const lo = lowerBound(base.dates, startC, 0, base.n);
     const hi = upperBound(base.dates, endC, 0, base.n);
@@ -1734,10 +1745,13 @@
     const capital = p.capital;
     const qty = p.qty;
     const slip = p.slippage;
-    const useSl = !!p.use_sl;
-    const useTarget = !!p.use_target;
-    const slPoints = p.sl_points;
-    const targetPoints = p.target_points;
+    const isPobLocal = p.strategy === 'pob';
+    const useSl = isPobLocal ? (Number(p.pob_stop_points) > 0) : !!p.use_sl;
+    const useTarget = isPobLocal ? (Number(p.pob_target_long) > 0 || Number(p.pob_target_short) > 0) : !!p.use_target;
+    const slPoints = isPobLocal ? (Number(p.pob_stop_points) || 0) : p.sl_points;
+    const targetPoints = isPobLocal ? 0 : p.target_points;
+    const pobTargetLong = isPobLocal ? (Number(p.pob_target_long) || 0) : 0;
+    const pobTargetShort = isPobLocal ? (Number(p.pob_target_short) || 0) : 0;
 
     const equity = new Float64Array(n);
     const trades = [];
@@ -1780,6 +1794,10 @@
         entryIdx = i; entryEpoch = epoch[i]; entryLotSize = niftyLotSize(epoch[i]);
         if (useSl) slPrice = pos === 1 ? entryPrice - slPoints : entryPrice + slPoints;
         if (useTarget) targetPrice = pos === 1 ? entryPrice + targetPoints : entryPrice - targetPoints;
+        if (isPobLocal) {
+          if (pos === 1 && pobTargetLong > 0) targetPrice = pobTargetLong;
+          if (pos === -1 && pobTargetShort > 0) targetPrice = pobTargetShort;
+        }
         pendingEntry = 0;
       }
 
