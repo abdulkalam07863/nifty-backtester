@@ -9,6 +9,7 @@
   const RANDOM_N = 100;        // pure random runs before local search starts
   const TIME_LIMIT_MS = 90000; // hard stop for one press
   const RF_MIN = 1.1;          // minimum profit factor to save a set
+  const ENGINE_REV = 2;        // bump when engine math changes; old saved stats are refreshed on load
 
   // ------------------------------------------------------------ search space
   const ENGINE_TF = (window.NiftyEngine && window.NiftyEngine.TIMEFRAMES) || [];
@@ -82,6 +83,9 @@
   let winRateThreshold = 0;
   let currentSort = 'win_rate';
   let loadPromise = null;
+  let loadedFor = null;
+  let refreshPromise = null;
+  let refreshProgress = null;
   let currentMineMode = 'mixed';
   let mining = false;
   let stopRequested = false;
@@ -151,6 +155,8 @@
     let user = null;
     try { user = await window.NiftyAuth.me(); } catch (e) { user = null; }
     if (user) currentUserId = user.id;
+    const key = user ? user.id : 'local';
+    if (loadedFor === key) return;
     if (user && db) {
       try {
         const doc = await db.collection('users').doc(user.id).collection('miner').doc('saved').get();
@@ -161,7 +167,20 @@
       } catch (e) { /* fall through to local */ }
     }
     if (!items) { items = loadLocalSaved(); fromLocal = true; }
+    // Keep stats already refreshed by the current engine even if the cloud copy is older.
+    if (items && items.length) {
+      const loc = loadLocalSaved();
+      if (loc.length) {
+        const map = new Map();
+        loc.forEach((x) => { if (x && x.id) map.set(x.id, x); });
+        items = items.map((it) => {
+          const l = it && it.id ? map.get(it.id) : null;
+          return (l && l.ver === ENGINE_REV && it.ver !== ENGINE_REV) ? l : it;
+        });
+      }
+    }
     saved = items;
+    loadedFor = key;
     sortSavedInPlace(currentSort);
     try { localStorage.setItem(STORE_KEY, JSON.stringify(saved)); } catch (e) {}
     if (fromLocal && saved.length && currentUserId && db) persist();
@@ -171,6 +190,50 @@
     if (loadPromise) return loadPromise;
     loadPromise = doLoadSaved().finally(() => { loadPromise = null; });
     return loadPromise;
+  }
+
+  // Recompute stats for saved sets made with older engine math so the table and
+  // the default set show results that match the current engine.
+  async function doRefreshSaved() {
+    if (!window.NiftyEngine || typeof window.NiftyEngine.run !== 'function') return 0;
+    const stale = saved.filter((e) => e && e.params && e.ver !== ENGINE_REV);
+    if (!stale.length) return 0;
+    let done = 0;
+    let changed = false;
+    for (const e of stale) {
+      try {
+        const res = await window.NiftyEngine.run(e.params);
+        const ns = pickStats(res.stats);
+        if (JSON.stringify(ns) !== JSON.stringify(e.stats)) {
+          e.stats = ns;
+          changed = true;
+        }
+        const np = res && res.meta && res.meta.params;
+        if (np && JSON.stringify(np) !== JSON.stringify(e.params)) {
+          e.params = np;
+          e.summary = summarize(np);
+          changed = true;
+        }
+      } catch (err) { /* keep the old stats if this run fails */ }
+      e.ver = ENGINE_REV;
+      changed = true;
+      done++;
+      if (refreshProgress) { try { refreshProgress(done, stale.length); } catch (err) {} }
+      if (done % 4 === 0) await sleep(0);
+    }
+    if (changed) {
+      sortSavedInPlace(currentSort);
+      persist();
+      renderSaved(false);
+    }
+    return done;
+  }
+
+  function refreshSaved(onProgress) {
+    if (typeof onProgress === 'function') refreshProgress = onProgress;
+    if (refreshPromise) return refreshPromise;
+    refreshPromise = doRefreshSaved().finally(() => { refreshPromise = null; refreshProgress = null; });
+    return refreshPromise;
   }
 
   function persist() {
@@ -596,6 +659,25 @@
   }
 
   // ------------------------------------------------------------ labels
+  // Friendly strategy name for the table and CSV.
+  function strategyName(p) {
+    if (!p) return '';
+    const st = String(p.strategy || '').toLowerCase();
+    const im = String(p.indicator_mode || '').toLowerCase();
+    if (st === 'cpr' || im === 'cpr') return 'CPR';
+    if (st === 'pivot' || im === 'pivot') return 'Pivot';
+    if (st === 'mtf_rsi') return 'RSI';
+    const stOn = !!(p.use_st1 || p.use_st2);
+    const emaOn = !!(p.use_ema1 || p.use_ema2 || p.use_ema3);
+    const rsiOn = !!(p.use_rsi_day || p.use_rsi_15);
+    const n = (stOn ? 1 : 0) + (emaOn ? 1 : 0) + (rsiOn ? 1 : 0);
+    if (n >= 3) return 'Mixed All';
+    if (n === 2) return 'Mixed';
+    if (emaOn) return 'EMA';
+    if (rsiOn) return 'RSI';
+    return 'SuperTrend';
+  }
+
   function exitText(mode) {
     return mode === 'fast' ? 'Fast ST flip'
       : mode === 'slow' ? 'Slow ST flip'
@@ -694,7 +776,7 @@
 
   function savedCsv() {
     if (!saved.length) return '';
-    const headers = ['rank', 'summary', 'strategy', 'timeframe', 'start', 'end',
+    const headers = ['rank', 'summary', 'strategy', 'strategy_name', 'timeframe', 'start', 'end',
       'trades', 'win_rate_pct', 'profit_factor', 'return_pct', 'net_pnl',
       'cagr_pct', 'max_drawdown_pct', 'avg_trade', 'wins', 'losses', 'buy_hold_pct',
       'saved_at'];
@@ -711,7 +793,7 @@
       const p = e.params || {};
       const s = e.stats || {};
       rows.push([
-        i + 1, e.summary, p.strategy || 'supertrend', p.timeframe || '', p.start || '', p.end || '',
+        i + 1, e.summary, p.strategy || 'supertrend', strategyName(p), p.timeframe || '', p.start || '', p.end || '',
         s.trades, s.win_rate, s.profit_factor, s.return_pct, s.net_pnl,
         s.cagr_pct, s.max_drawdown_pct, s.avg_trade, s.wins, s.losses, s.buy_hold_pct,
         e.ts ? new Date(e.ts).toISOString() : '',
@@ -764,7 +846,7 @@
     if (!saved.length) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
-      td.colSpan = 8; td.className = 'empty';
+      td.colSpan = 9; td.className = 'empty';
       td.textContent = 'Mined sets that pass the filter (min trades, profit factor ≥ ' + RF_MIN + ') appear here and stay saved in this browser.';
       tr.appendChild(td); tbody.appendChild(tr);
       return;
@@ -773,7 +855,7 @@
     if (!visible.length) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
-      td.colSpan = 8; td.className = 'empty';
+      td.colSpan = 9; td.className = 'empty';
       td.textContent = 'No mined sets with win rate ≥ ' + fmtPlain(winRateThreshold, 1) + '%. Lower the threshold or clear the filter.';
       tr.appendChild(td); tbody.appendChild(tr);
       return;
@@ -785,6 +867,7 @@
       const cells = [
         String(idx + 1),
         e.summary,
+        strategyName(e.params),
         String(e.stats.trades),
         fmtPlain(e.stats.win_rate, 1) + '%',
         e.stats.profit_factor === null ? '—' : fmtPlain(e.stats.profit_factor, 2),
@@ -794,8 +877,8 @@
       cells.forEach((val, ci) => {
         const td = document.createElement('td');
         td.textContent = val;
-        if (ci === 2 || ci === 3 || ci === 4) td.className = 'num';
-        if (ci === 5 || ci === 6) td.className = 'num ' + signCls(e.stats.return_pct);
+        if (ci === 3 || ci === 4 || ci === 5) td.className = 'num';
+        if (ci === 6 || ci === 7) td.className = 'num ' + signCls(e.stats.return_pct);
         tr.appendChild(td);
       });
       const act = document.createElement('td');
@@ -888,7 +971,7 @@
   function addToSaved(cand, base) {
     const id = sigOf(cand.genome) + '#' + currentMineMode + '@' + base.start + '..' + base.end;
     const entry = {
-      id: id, ts: Date.now(), score: cand.score,
+      id: id, ts: Date.now(), score: cand.score, ver: ENGINE_REV,
       params: cand.params, genome: cand.genome, summary: summarize(cand.params),
       stats: pickStats(cand.stats),
     };
@@ -1051,12 +1134,14 @@
       saved = []; persist(); renderSaved(false);
     });
     await loadSaved();
+    await refreshSaved();
     renderSaved(false);
   }
 
   // Reload saved strategies when the user signs in.
   window.addEventListener('nifty:authed', async function () {
     await loadSaved();
+    await refreshSaved();
     renderSaved(false);
   });
 
@@ -1064,6 +1149,7 @@
   window.NiftyMiner = {
     run: runMining,
     loadSaved: loadSaved,
+    refreshSaved: refreshSaved,
     getSaved: () => saved.slice(),
     bestByWinRate: bestByWinRate,
     clear: () => { saved = []; persist(); renderSaved(false); },
@@ -1093,6 +1179,7 @@
       genomeToParams: genomeToParams, summarize: summarize, scoreOf: scoreOf, qualifies: qualifies,
       randomGenome: randomGenome, randomGenomeFor: randomGenomeFor, mutate: mutate, sigOf: sigOf,
       canon: canon, defaultGenome: defaultGenome, normalizeGenome: normalizeGenome, savedCsv: savedCsv,
+      strategyName: strategyName, ENGINE_REV: ENGINE_REV,
       setCurrentMineMode: function (m) { currentMineMode = String(m || 'mixed').toLowerCase(); },
     },
   };

@@ -748,6 +748,15 @@
       if (!reloaded && window.NiftyMiner && typeof window.NiftyMiner.getSaved === 'function') {
         try {
           if (typeof window.NiftyMiner.loadSaved === 'function') await window.NiftyMiner.loadSaved();
+          // Re-check old saved sets with the current engine before choosing the default.
+          if (typeof window.NiftyMiner.refreshSaved === 'function') {
+            const refresh = window.NiftyMiner.refreshSaved(function (done, total) {
+              setStatus('Checking saved ' + done + '/' + total, 'busy');
+              const meta = $('metaLine');
+              if (meta) meta.textContent = 'Re-checking saved strategies with the current engine… ' + done + '/' + total;
+            });
+            if (refresh && typeof refresh.then === 'function') await refresh;
+          }
           if (typeof window.NiftyMiner.sortMinedByWinRate === 'function') window.NiftyMiner.sortMinedByWinRate();
           const saved = window.NiftyMiner.getSaved();
           const best = (typeof window.NiftyMiner.bestByWinRate === 'function')
