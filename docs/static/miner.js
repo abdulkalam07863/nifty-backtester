@@ -1091,6 +1091,55 @@
       if (evals % 3 === 0) { progress(); await sleep(0); }
     }
 
+    // Phase 3: failure-driven refinement. Re-run saved strategies, read their
+    // losing trades, and use those losses to reconfigure risk parameters before
+    // mutating again. Repeat until the budget or time limit is reached.
+    function nearestDomain(key, val) {
+      const arr = GENOME_DOMAINS[key];
+      if (!Array.isArray(arr) || !arr.length) return val;
+      let bestV = arr[0], bestD = Math.abs(arr[0] - val);
+      for (const v of arr) {
+        const d = Math.abs(v - val);
+        if (d < bestD) { bestD = d; bestV = v; }
+      }
+      return bestV;
+    }
+    while (evals < BUDGET && !stopRequested && Date.now() - t0 <= TIME_LIMIT_MS) {
+      let parentEntry = saved.length ? saved[Math.floor(Math.random() * saved.length)] : null;
+      let parentGenome = parentEntry && parentEntry.genome ? normalizeGenome(parentEntry.genome) : randomGenome();
+      parentGenome = canon(parentGenome, currentMineMode);
+      let trades = [];
+      try {
+        const r = await window.NiftyEngine.run(genomeToParams(parentGenome, base, currentMineMode));
+        trades = (r && r.trades) ? r.trades : [];
+      } catch (e) { errors++; }
+      const wins = trades.filter((t) => t.pnl_points > 0);
+      const losses = trades.filter((t) => t.pnl_points < 0);
+      if (wins.length && losses.length) {
+        const avgWin = wins.reduce((a, t) => a + t.pnl_points, 0) / wins.length;
+        const avgLoss = losses.reduce((a, t) => a + Math.abs(t.pnl_points), 0) / losses.length;
+        parentGenome = Object.assign({}, parentGenome);
+        parentGenome.sl = nearestDomain('sl', avgLoss);
+        parentGenome.tgt = nearestDomain('tgt', avgWin);
+        parentGenome = canon(parentGenome, currentMineMode);
+      }
+      let improved = false;
+      for (let k = 0; k < 4 && evals < BUDGET && !stopRequested && Date.now() - t0 <= TIME_LIMIT_MS; k++) {
+        const childGenome = mutate(parentGenome);
+        const c = await evaluate(childGenome);
+        if (c) {
+          pushTop(c);
+          if (c.qualifies) {
+            improved = true;
+            if (!best || c.score > best.score) best = c;
+            if (rankOf(c) > rankOf({ genome: parentGenome, score: 0 })) parentGenome = c.genome;
+          }
+        }
+        if (evals % 2 === 0) { progress(); await sleep(0); }
+      }
+      if (evals % 5 === 0) { progress(); await sleep(0); }
+    }
+
     progress();
     if (best) persist();
     renderSaved(!!(best && saved.length && saved[0] && saved[0].ts >= t0));
