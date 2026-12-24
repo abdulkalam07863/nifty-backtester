@@ -593,19 +593,32 @@
     const trades = lastResult.trades || [];
     const top = trades.slice(0, 20).map((t, i) => `${i + 1}. ${t.side} entry ${t.entry_price} exit ${t.exit_price} points ${t.pnl_points} reason ${t.exit_reason}`).join('\n');
     const prompt = `You are a trading backtest analyst. Analyze this NIFTY backtest result.\n\nStrategy: ${meta.params && meta.params.strategy}\nTimeframe: ${meta.timeframe}\nFrom: ${meta.first_bar} To: ${meta.last_bar}\nBars tested: ${meta.bars_tested}\nNet P&L: ${stats.net_pnl}\nReturn %: ${stats.return_pct}\nMax drawdown %: ${stats.max_drawdown_pct}\nTrades: ${stats.trades}\nWin rate: ${stats.win_rate}%\nProfit factor: ${stats.profit_factor}\nAvg trade: ${stats.avg_trade}\nExposure %: ${stats.exposure_pct}\n\nFirst 20 trades:\n${top}\n\nGive a short verdict, main risks, and 3 practical next steps. Keep it under 200 words.`;
-    try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
-      const resp = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error((data && data.error && data.error.message) || resp.statusText);
-      const text = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
-      if (out) out.textContent = text || 'No response.';
-    } catch (e) {
-      if (out) out.textContent = 'Error: ' + (e && e.message ? e.message : e);
+    const candidates = [model, 'gemini-2.5-flash-lite', 'gemini-flash-lite-latest'].filter((m, i, a) => a.indexOf(m) === i);
+    let lastErr = null;
+    for (const m of candidates) {
+      try {
+        if (out) out.textContent = 'Analyzing with ' + m + '…';
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(key)}`;
+        const resp = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error((data && data.error && data.error.message) || resp.statusText);
+        const text = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
+        if (out) out.textContent = (text || 'No response.') + (m !== model ? '\n\n(Used fallback model ' + m + '.)' : '');
+        lastErr = null;
+        break;
+      } catch (e) {
+        lastErr = e;
+        const msg = (e && e.message ? e.message : String(e)).toLowerCase();
+        const overloaded = msg.includes('overload') || msg.includes('heavy load') || msg.includes('503') || msg.includes('resource exhausted');
+        if (!overloaded) break;
+      }
+    }
+    if (lastErr) {
+      if (out) out.textContent = 'Error: ' + (lastErr.message || lastErr);
     }
   }
 
