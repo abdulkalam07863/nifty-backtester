@@ -585,7 +585,7 @@
     const key = ($('geminiKey') && $('geminiKey').value || localStorage.getItem('geminiKey') || '').trim();
     if ($('geminiKey') && $('geminiKey').value) localStorage.setItem('geminiKey', $('geminiKey').value.trim());
     if (!key) { if (out) out.textContent = 'Enter a Gemini API key.'; return; }
-    const model = ($('geminiModel') && $('geminiModel').value) || 'gemini-1.5-flash';
+    const model = ($('geminiModel') && $('geminiModel').value) || 'gemini-flash-latest';
     if (out) out.textContent = 'Analyzing…';
     const stats = lastResult.stats;
     const meta = lastResult.meta;
