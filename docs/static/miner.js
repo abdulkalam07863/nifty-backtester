@@ -1132,7 +1132,7 @@
           if (c.qualifies) {
             improved = true;
             if (!best || c.score > best.score) best = c;
-            if (rankOf(c) > rankOf({ genome: parentGenome, score: 0 })) parentGenome = c.genome;
+            parentGenome = c.genome;
           }
         }
         if (evals % 2 === 0) { progress(); await sleep(0); }
