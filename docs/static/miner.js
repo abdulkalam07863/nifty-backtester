@@ -1091,6 +1091,7 @@
       if (evals % 3 === 0) { progress(); await sleep(0); }
     }
 
+    const bestBeforePhase3 = best;
     // Phase 3: failure-driven refinement. Re-run saved strategies, read their
     // losing trades, and use those losses to reconfigure risk parameters before
     // mutating again. Repeat until the budget or time limit is reached.
@@ -1138,6 +1139,24 @@
         if (evals % 2 === 0) { progress(); await sleep(0); }
       }
       if (evals % 5 === 0) { progress(); await sleep(0); }
+    }
+
+    // Verify the refined best strategy by re-running it and checking its trades.
+    if (best && best.genome) {
+      try {
+        const vr = await window.NiftyEngine.run(genomeToParams(best.genome, base, currentMineMode));
+        const vtrades = (vr && vr.trades) ? vr.trades : [];
+        const vstats = vr ? vr.stats : null;
+        const verified = !!vstats && vtrades.length === Number(vstats.trades || 0) &&
+          vtrades.every((t) => Number.isFinite(t.pnl_points) && t.entry_price > 0 && t.exit_price > 0);
+        if (!verified) {
+          best = bestBeforePhase3;
+          setMineStatus('Refinement did not pass trade verification; kept previous best.');
+        }
+      } catch (e) {
+        best = bestBeforePhase3;
+        errors++;
+      }
     }
 
     progress();
