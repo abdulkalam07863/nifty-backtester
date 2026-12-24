@@ -750,11 +750,14 @@
           if (typeof window.NiftyMiner.loadSaved === 'function') await window.NiftyMiner.loadSaved();
           if (typeof window.NiftyMiner.sortMinedByWinRate === 'function') window.NiftyMiner.sortMinedByWinRate();
           const saved = window.NiftyMiner.getSaved();
-          if (Array.isArray(saved) && saved.length && saved[0].params) {
-            setFormParams(saved[0].params);
+          const best = (typeof window.NiftyMiner.bestByWinRate === 'function')
+            ? window.NiftyMiner.bestByWinRate()
+            : (Array.isArray(saved) && saved.length ? saved[0] : null);
+          if (best && best.params) {
+            setFormParams(best.params);
             // Keep the mined strategy's own date range (clamped to available data)
             // so the default result matches that strategy instead of a reset month.
-            const p = saved[0].params || {};
+            const p = best.params || {};
             if ($('start') && p.start) {
               $('start').value = (p.start < config.data_start) ? config.data_start : p.start;
             }
@@ -822,6 +825,12 @@
     }
     return null;
   }
+  function sortMinedByPF() {
+    if (window.NiftyMiner && typeof window.NiftyMiner.sortMinedByPF === 'function') {
+      return window.NiftyMiner.sortMinedByPF();
+    }
+    return null;
+  }
 
   window.NiftyApp = {
     getParams: collectParams,
@@ -834,6 +843,12 @@
     sortMinedByHighestWinRate: sortMinedByWinRate,
     sortSavedByWinRate: sortMinedByWinRate,
     sortByHighestWinRate: sortMinedByWinRate,
+    sortByPF: sortMinedByPF,
+    sortMinedByPF: sortMinedByPF,
+    sortMinedStrategiesByPF: sortMinedByPF,
+    sortMinedByHighestPF: sortMinedByPF,
+    sortSavedByPF: sortMinedByPF,
+    sortByHighestPF: sortMinedByPF,
     sortByReturn: sortMinedByReturn,
     sortMinedByReturn: sortMinedByReturn,
     sortMinedStrategiesByReturn: sortMinedByReturn,
