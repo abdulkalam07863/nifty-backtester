@@ -49,7 +49,7 @@
     const userIn = el('input', { id: 'authUser', type: 'text', autocomplete: 'username' });
     userLabel.appendChild(userIn);
     const passLabel = el('label', { text: 'Password' });
-    const passIn = el('input', { id: 'authPass', type: 'password', autocomplete: mode === 'setup' ? 'new-password' : 'current-password' });
+    const passIn = el('input', { id: 'authPass', type: 'password', autocomplete: 'current-password' });
     passLabel.appendChild(passIn);
     const err = el('div', { class: 'auth-error', id: 'authError' });
     const row = el('div', { class: 'row' });
@@ -67,7 +67,7 @@
     btn.addEventListener('click', async () => {
       err.textContent = '';
       btn.disabled = true;
-      btn.textContent = mode === 'setup' ? 'Creating…' : 'Signing in…';
+      btn.textContent = 'Signing in…';
       try {
         const u = userIn.value.trim().toLowerCase();
         const p = passIn.value;
@@ -78,10 +78,6 @@
       } catch (e) {
         const msg = e.message || String(e);
         err.textContent = msg;
-        if (msg.toLowerCase().indexOf('already') >= 0) {
-          localStorage.setItem('nifty_setup_done', '1');
-          setTimeout(() => showOverlay('login'), 1200);
-        }
       } finally {
         btn.disabled = false;
         btn.textContent = 'Sign in';

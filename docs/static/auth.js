@@ -40,10 +40,7 @@
   }
 
   async function setup(username, password) {
-    const cred = await auth.createUserWithEmailAndPassword(toEmail(username), password);
-    setToken(cred.user.uid);
-    localStorage.setItem('nifty_setup_done', '1');
-    return { id: cred.user.uid, username: toUsername(cred.user), role: 'user' };
+    throw new Error('Account creation is disabled. Create the account in the Firebase console, then sign in.');
   }
 
   async function login(username, password) {
