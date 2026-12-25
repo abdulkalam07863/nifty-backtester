@@ -1408,6 +1408,15 @@
         pendingExit = false;
       }
       if (pendingEntry !== 0 && pos === 0) {
+        // Do not enter if the open is already beyond the Supertrend trail
+        // level: the setup has failed at the open, so a same-bar exit at
+        // that level would be a phantom fill.
+        const trailLineNow = i > 0 ? lFast[i - 1] : NaN;
+        const gapInvalid = p.exit_mode === 'supertrend_trail' && Number.isFinite(trailLineNow) &&
+          ((pendingEntry === 1 && o[i] <= trailLineNow) || (pendingEntry === -1 && o[i] >= trailLineNow));
+        if (gapInvalid) {
+          pendingEntry = 0;
+        } else {
         pos = pendingEntry;
         entryPrice = pos === 1 ? o[i] + slip : o[i] - slip;
         entryIdx = i;
@@ -1420,12 +1429,14 @@
         if (p.use_target) targetPrice = pos === 1 ? entryPrice + p.target_points : entryPrice - p.target_points;
         else targetPrice = 0;
         if (p.exit_mode === 'atr_trail' && atrTrail) {
-          const a = atrTrail[i];
+          const a = i > 0 ? atrTrail[i - 1] : NaN;
           if (Number.isFinite(a)) trailPrice = pos === 1 ? entryPrice - p.atr_trail_mult * a : entryPrice + p.atr_trail_mult * a;
+          else trailPrice = 0;
         } else {
           trailPrice = 0;
         }
         pendingEntry = 0;
+        }
       }
 
       // Immediate exits: stop loss, target, Supertrend trail, ATR trail.
@@ -1435,29 +1446,54 @@
         let reason = null;
         const slActive = p.use_sl || p.exit_mode === 'candle_buffer';
         if (slActive && slPrice) {
-          if (long && l[i] <= slPrice) { exitPx = slPrice; reason = 'stop_loss'; }
-          else if (!long && h[i] >= slPrice) { exitPx = slPrice; reason = 'stop_loss'; }
-        }
-        if (exitPx === null && p.use_target && targetPrice) {
-          if (long && h[i] >= targetPrice) { exitPx = targetPrice; reason = 'target'; }
-          else if (!long && l[i] <= targetPrice) { exitPx = targetPrice; reason = 'target'; }
-        }
-        if (exitPx === null && p.exit_mode === 'supertrend_trail') {
-          const line = lFast[i];
-          if (Number.isFinite(line)) {
-            if (long && l[i] <= line) { exitPx = Math.min(line, h[i]); reason = 'supertrend_trail'; }
-            else if (!long && h[i] >= line) { exitPx = Math.max(line, l[i]); reason = 'supertrend_trail'; }
+          if (long) {
+            if (o[i] <= slPrice) { exitPx = o[i]; reason = 'stop_loss'; }
+            else if (l[i] <= slPrice) { exitPx = slPrice; reason = 'stop_loss'; }
+          } else {
+            if (o[i] >= slPrice) { exitPx = o[i]; reason = 'stop_loss'; }
+            else if (h[i] >= slPrice) { exitPx = slPrice; reason = 'stop_loss'; }
           }
         }
+        if (exitPx === null && p.use_target && targetPrice) {
+          if (long) {
+            if (o[i] >= targetPrice) { exitPx = o[i]; reason = 'target'; }
+            else if (h[i] >= targetPrice) { exitPx = targetPrice; reason = 'target'; }
+          } else {
+            if (o[i] <= targetPrice) { exitPx = o[i]; reason = 'target'; }
+            else if (l[i] <= targetPrice) { exitPx = targetPrice; reason = 'target'; }
+          }
+        }
+        // Use the previous bar's Supertrend line as the trailing stop level.
+        // The current bar's line is only known after the bar closes, so using
+        // it inside the same bar is lookahead bias. A gap through the stop
+        // fills at the bar open, not at the stale stop level.
+        if (exitPx === null && p.exit_mode === 'supertrend_trail') {
+          const line = i > 0 ? lFast[i - 1] : NaN;
+          if (Number.isFinite(line)) {
+            if (long) {
+              if (o[i] <= line) { exitPx = o[i]; reason = 'supertrend_trail'; }
+              else if (l[i] <= line) { exitPx = line; reason = 'supertrend_trail'; }
+            } else {
+              if (o[i] >= line) { exitPx = o[i]; reason = 'supertrend_trail'; }
+              else if (h[i] >= line) { exitPx = line; reason = 'supertrend_trail'; }
+            }
+          }
+        }
+        // Lag the ATR and the ratchet inputs by one bar: the current bar's
+        // ATR/high are only known after the bar closes (lookahead bias).
         if (exitPx === null && p.exit_mode === 'atr_trail' && atrTrail) {
-          const a = atrTrail[i];
+          const a = i > 0 ? atrTrail[i - 1] : NaN;
+          const hiPrev = i > 0 ? h[i - 1] : h[i];
+          const loPrev = i > 0 ? l[i - 1] : l[i];
           if (Number.isFinite(a)) {
             if (long) {
-              trailPrice = Math.max(trailPrice, h[i] - p.atr_trail_mult * a);
-              if (l[i] <= trailPrice) { exitPx = trailPrice; reason = 'atr_trail'; }
+              trailPrice = Math.max(trailPrice, hiPrev - p.atr_trail_mult * a);
+              if (o[i] <= trailPrice) { exitPx = o[i]; reason = 'atr_trail'; }
+              else if (l[i] <= trailPrice) { exitPx = trailPrice; reason = 'atr_trail'; }
             } else {
-              trailPrice = Math.min(trailPrice, l[i] + p.atr_trail_mult * a);
-              if (h[i] >= trailPrice) { exitPx = trailPrice; reason = 'atr_trail'; }
+              trailPrice = Math.min(trailPrice, loPrev + p.atr_trail_mult * a);
+              if (o[i] >= trailPrice) { exitPx = o[i]; reason = 'atr_trail'; }
+              else if (h[i] >= trailPrice) { exitPx = trailPrice; reason = 'atr_trail'; }
             }
           }
         }
