@@ -5,9 +5,11 @@
 
   const $ = (id) => document.getElementById(id);
   const STORE_KEY = 'niftyMiner.v1';
-  const BUDGET = 300;          // engine runs per press
+  const BUDGET = 300;          // engine runs for random search and hill climb
+  const REFINE_BUDGET = 120;   // extra engine runs for Phase 3 failure refinement
   const RANDOM_N = 100;        // pure random runs before local search starts
-  const TIME_LIMIT_MS = 90000; // hard stop for one press
+  const TIME_LIMIT_MS = 90000; // hard stop for search phases
+  const REFINE_TIME_LIMIT_MS = 60000; // hard stop for Phase 3
   const RF_MIN = 1.1;          // minimum profit factor to save a set
   const ENGINE_REV = 4;        // bump when engine math changes; old saved stats are refreshed on load
 
@@ -1083,7 +1085,7 @@
       const bestTxt = best
         ? 'best ' + fmtNum(best.stats.return_pct, 1) + '% · ' + best.stats.trades + ' trades · PF ' + fmtPlain(best.stats.profit_factor, 2)
         : 'no profitable set yet';
-      setMineStatus('Mining… ' + evals + '/' + BUDGET + ' runs · ' + bestTxt + ' · ' + saved.length + ' saved · ' + secs + 's');
+      setMineStatus('Mining… ' + evals + '/' + (BUDGET + REFINE_BUDGET) + ' runs · ' + bestTxt + ' · ' + saved.length + ' saved · ' + secs + 's');
     }
 
     const top = [];
@@ -1120,10 +1122,11 @@
     }
 
     const bestBeforePhase3 = best;
-    // Phase 3: failure-driven refinement. Collect losing trades from ALL saved
-    // mined strategies (not one at a time), derive risk parameters from those
-    // losses, then refine. A refined strategy is kept only when it reduces
-    // losses or raises the win rate compared with its parent.
+    // Phase 3: failure-driven refinement. It has its own run budget and time
+    // limit, so it still runs after Phase 2 uses the main budget. For each
+    // saved strategy, collect that strategy's own losing trades, set its risk
+    // parameters from those losses, then try mutations. A child is kept only
+    // when it reduces losses or raises the win rate compared with its parent.
     function nearestDomain(key, val) {
       const arr = GENOME_DOMAINS[key];
       if (!Array.isArray(arr) || !arr.length) return val;
@@ -1134,41 +1137,57 @@
       }
       return bestV;
     }
-    // Collect trades from every saved mined strategy.
-    const allSavedTrades = [];
-    for (const e of saved) {
-      if (!e || !e.genome) continue;
+    const p3t0 = Date.now();
+    const p3Start = evals;
+    let refined = 0;
+    const parentRunCache = new Map();
+    async function runParent(genome) {
+      const sig = sigOf(genome);
+      if (parentRunCache.has(sig)) return parentRunCache.get(sig);
+      let out = null;
       try {
-        const g = canon(normalizeGenome(e.genome), currentMineMode);
-        const r = await window.NiftyEngine.run(genomeToParams(g, base, currentMineMode));
-        if (r && Array.isArray(r.trades)) allSavedTrades.push(...r.trades);
+        const r = await window.NiftyEngine.run(genomeToParams(genome, base, currentMineMode));
+        if (r && Array.isArray(r.trades) && r.stats) out = { trades: r.trades, stats: r.stats };
       } catch (err) { errors++; }
+      parentRunCache.set(sig, out);
+      return out;
     }
-    const aggWins = allSavedTrades.filter((t) => t.pnl_points > 0);
-    const aggLosses = allSavedTrades.filter((t) => t.pnl_points < 0);
-    const aggAvgWin = aggWins.length
-      ? aggWins.reduce((a, t) => a + t.pnl_points, 0) / aggWins.length : 0;
-    const aggAvgLoss = aggLosses.length
-      ? aggLosses.reduce((a, t) => a + Math.abs(t.pnl_points), 0) / aggLosses.length : 0;
-
-    // Refine from each saved strategy in turn, using the aggregate loss profile.
-    const parentsToRefine = saved.length ? saved.slice() : [];
-    if (!parentsToRefine.length) parentsToRefine.push(null);
+    const parentsToRefine = saved.slice();
     let parentIdx = 0;
-    while (evals < BUDGET && !stopRequested && Date.now() - t0 <= TIME_LIMIT_MS) {
-      const parentEntry = parentsToRefine[parentIdx % parentsToRefine.length];
+    let turns = 0;
+    const maxTurns = REFINE_BUDGET * 2; // guards against parents that fail to run
+    while (evals - p3Start < REFINE_BUDGET && turns < maxTurns &&
+           !stopRequested && Date.now() - p3t0 <= REFINE_TIME_LIMIT_MS) {
+      turns++;
+      const parentEntry = parentsToRefine.length ? parentsToRefine[parentIdx % parentsToRefine.length] : null;
       parentIdx++;
       const baseParent = parentEntry && parentEntry.genome
         ? normalizeGenome(parentEntry.genome) : randomGenome();
-      const baselineLosses = parentEntry && parentEntry.stats ? Number(parentEntry.stats.losses) || 0 : 0;
-      const baselineWinRate = parentEntry && parentEntry.stats ? Number(parentEntry.stats.win_rate) || 0 : 0;
       let parentGenome = canon(baseParent, currentMineMode);
-      if (aggAvgLoss > 0) parentGenome.sl = nearestDomain('sl', aggAvgLoss);
-      if (aggAvgWin > 0) parentGenome.tgt = nearestDomain('tgt', aggAvgWin);
+      const pr = await runParent(parentGenome);
+      if (!pr) continue;
+      // Use this strategy's own trades, not the trades of all saved sets.
+      const pTrades = pr.trades;
+      const pWins = pTrades.filter((t) => Number(t.pnl_points) > 0);
+      const pLosses = pTrades.filter((t) => Number(t.pnl_points) < 0);
+      const avgWin = pWins.length
+        ? pWins.reduce((a, t) => a + Number(t.pnl_points), 0) / pWins.length : 0;
+      const avgLoss = pLosses.length
+        ? pLosses.reduce((a, t) => a + Math.abs(Number(t.pnl_points)), 0) / pLosses.length : 0;
+      const baselineLosses = Number(pr.stats.losses) || 0;
+      const baselineWinRate = Number(pr.stats.win_rate) || 0;
+      const derivedSl = avgLoss > 0 ? nearestDomain('sl', avgLoss) : null;
+      const derivedTgt = avgWin > 0 ? nearestDomain('tgt', avgWin) : null;
+      if (derivedSl !== null) parentGenome.sl = derivedSl;
+      if (derivedTgt !== null) parentGenome.tgt = derivedTgt;
       parentGenome = canon(parentGenome, currentMineMode);
-      let improved = false;
-      for (let k = 0; k < 4 && evals < BUDGET && !stopRequested && Date.now() - t0 <= TIME_LIMIT_MS; k++) {
-        const childGenome = mutate(parentGenome);
+      for (let k = 0; k < 4 && evals - p3Start < REFINE_BUDGET && !stopRequested &&
+           Date.now() - p3t0 <= REFINE_TIME_LIMIT_MS; k++) {
+        let childGenome = mutate(parentGenome);
+        // Keep the risk values derived from this strategy's own trades.
+        if (derivedSl !== null) childGenome.sl = derivedSl;
+        if (derivedTgt !== null) childGenome.tgt = derivedTgt;
+        childGenome = canon(childGenome, currentMineMode);
         const c = await evaluate(childGenome, { save: false });
         if (c) {
           pushTop(c);
@@ -1176,7 +1195,7 @@
           const raisesWinRate = Number(c.stats.win_rate) > baselineWinRate;
           const keep = c.qualifies && (reducesLosses || raisesWinRate);
           if (keep) {
-            improved = true;
+            refined++;
             if (!best || c.score > (best.score || 0)) best = c;
             parentGenome = c.genome;
             addToSaved(c, base);
@@ -1217,7 +1236,7 @@
       setMineStatus('Done' + stopTxt + ' in ' + secs + 's · ' + evals + ' runs · best ' +
         fmtNum(best.stats.return_pct, 1) + '% return · ' + best.stats.trades + ' trades · win ' +
         fmtPlain(best.stats.win_rate, 1) + '% · PF ' + fmtPlain(best.stats.profit_factor, 2) +
-        ' · ' + saved.length + ' saved. Press Mine again to refine the best sets.');
+        ' · ' + saved.length + ' saved · ' + refined + ' refined. Press Mine again to refine the best sets.');
     } else {
       setMineStatus('Done' + stopTxt + ' in ' + secs + 's · ' + evals + ' runs · no set passed the filter (' +
         minTrades + '+ trades, profit factor ≥ ' + RF_MIN + ')' + (errors ? ' · ' + errors + ' runs failed' : '') +
