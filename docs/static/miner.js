@@ -373,6 +373,17 @@
   function randomGenome() {
     if (currentMineMode === 'cpr') return randomGenomeFor('cpr', currentMineMode);
     if (currentMineMode === 'pivot') return randomGenomeFor('pivot', currentMineMode);
+    // In mixed mode, search every strategy family, not just Supertrend and RSI.
+    if (currentMineMode === 'mixed') {
+      const r = Math.random();
+      if (r < 0.25) return randomGenomeFor('supertrend', currentMineMode);
+      if (r < 0.5) return randomGenomeFor('mtf_rsi', currentMineMode);
+      if (r < 0.75) return randomGenomeFor('cpr', currentMineMode);
+      return randomGenomeFor('pivot', currentMineMode);
+    }
+    if (currentMineMode === 'rsi' || currentMineMode === 'ema' || currentMineMode === 'supertrend') {
+      return randomGenomeFor('supertrend', currentMineMode);
+    }
     return randomGenomeFor(Math.random() < 0.5 ? 'supertrend' : 'mtf_rsi', currentMineMode);
   }
 
@@ -1227,7 +1238,14 @@
       parentRunCache.set(sig, out);
       return out;
     }
-    const parentsToRefine = saved.slice();
+    // Refine both saved (profitable) strategies and the best failed (non-qualifying)
+    // candidates, so losing trades and failing strategies are both addressed.
+    const failedCandidates = top.filter((c) => c && !c.qualifies && c.genome).map((c) => ({
+      genome: c.genome,
+      summary: (c.params ? summarize(c.params) : '') + ' (failed)',
+      score: c.score,
+    }));
+    const parentsToRefine = saved.slice().concat(failedCandidates);
     let parentIdx = 0;
     let turns = 0;
     const maxTurns = REFINE_BUDGET * 2; // guards against parents that fail to run
@@ -1274,6 +1292,68 @@
         if (evals % 2 === 0) { progress(); await sleep(0); }
       }
       if (evals % 5 === 0) { progress(); await sleep(0); }
+    }
+
+    // Phase 4: mine every parameter. Coordinate descent over each parameter's
+    // full domain for the best refined candidates, so no parameter is left
+    // untried. A change is kept only when it reduces losses or raises win rate.
+    const descentSeeds = saved.slice(0, 6);
+    for (const seed of descentSeeds) {
+      if (stopRequested) break;
+      if (evals - p3Start >= REFINE_BUDGET && Date.now() - p3t0 > REFINE_TIME_LIMIT_MS) break;
+      let curGenome = seed && seed.genome ? canon(normalizeGenome(seed.genome), currentMineMode) : null;
+      if (!curGenome) continue;
+      let curRun = null;
+      try {
+        const r = await window.NiftyEngine.run(genomeToParams(curGenome, base, currentMineMode));
+        if (r && r.stats) curRun = { stats: r.stats, params: r.meta && r.meta.params };
+      } catch (err) { errors++; }
+      if (!curRun) continue;
+      let curStats = curRun.stats;
+      let curParams = curRun.params || genomeToParams(curGenome, base, currentMineMode);
+      let improvedPass = true;
+      let passes = 0;
+      while (improvedPass && !stopRequested &&
+             evals - p3Start < REFINE_BUDGET && Date.now() - p3t0 <= REFINE_TIME_LIMIT_MS && passes < 3) {
+        improvedPass = false;
+        passes++;
+        const keys = activeKeys(curGenome);
+        for (const k of keys) {
+          if (stopRequested) break;
+          if (evals - p3Start >= REFINE_BUDGET || Date.now() - p3t0 > REFINE_TIME_LIMIT_MS) break;
+          const dom = domainFor(currentMineMode, k);
+          if (!Array.isArray(dom) || dom.length <= 1) continue;
+          for (const v of dom) {
+            if (stopRequested) break;
+            if (evals - p3Start >= REFINE_BUDGET || Date.now() - p3t0 > REFINE_TIME_LIMIT_MS) break;
+            if (v === curGenome[k]) continue;
+            const child = Object.assign({}, curGenome);
+            child[k] = v;
+            const cg = canon(child, currentMineMode);
+            const c = await evaluate(cg, { save: false });
+            if (!c) continue;
+            const newLosses = Number(c.stats.losses) || 0;
+            const newWr = Number(c.stats.win_rate) || 0;
+            const baseLosses = Number(curStats.losses) || 0;
+            const baseWr = Number(curStats.win_rate) || 0;
+            const reducesLosses = baseLosses > 0 && newLosses < baseLosses;
+            const raisesWinRate = newWr > baseWr;
+            const higherScore = c.qualifies && (!curStats || (Number(c.score) || 0) > (Number(curGenome && curGenome._score) || 0));
+            if (c.qualifies && (reducesLosses || raisesWinRate)) {
+              refined++;
+              c.refine = refineInfo(seed.summary, { stats: curStats, params: curParams }, c.params, c.stats);
+              if (!best || (Number(c.score) || 0) > (Number(best.score) || 0)) best = c;
+              curGenome = c.genome;
+              curStats = c.stats;
+              curParams = c.params;
+              addToSaved(c, base);
+              improvedPass = true;
+              if (evals % 2 === 0) { progress(); await sleep(0); }
+            }
+          }
+        }
+        if (evals % 3 === 0) { progress(); await sleep(0); }
+      }
     }
 
     // Verify the refined best strategy by re-running it and checking its trades.
