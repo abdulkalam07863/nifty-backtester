@@ -656,25 +656,36 @@ class BacktestEngine:
                 trail_price = 0.0
                 pending_exit = False
             if pending_entry != 0 and pos == 0:
-                pos = int(pending_entry)
-                entry_price = o[i] + slip if pos == 1 else o[i] - slip
-                entry_idx = i
-                entry_ts = ts[i]
-                entry_lot_size = nifty_lot_size(ts[i])
-                if p['exit_mode'] == 'candle_buffer':
-                    sl_price = (float(pending_signal_low) - float(p['sl_points'])) if pos == 1 else (float(pending_signal_high) + float(p['sl_points']))
-                elif p['use_sl']:
-                    sl_price = (entry_price - float(p['sl_points'])) if pos == 1 else (entry_price + float(p['sl_points']))
+                # Do not enter if the open is already beyond the Supertrend
+                # trail level: the setup has failed at the open, so a same-bar
+                # exit at that level would be a phantom fill.
+                trail_line_now = l_fast[i - 1] if i > 0 else np.nan
+                gap_invalid = (p['exit_mode'] == 'supertrend_trail'
+                               and np.isfinite(trail_line_now)
+                               and ((pending_entry == 1 and o[i] <= trail_line_now)
+                                    or (pending_entry == -1 and o[i] >= trail_line_now)))
+                if gap_invalid:
+                    pending_entry = 0
                 else:
-                    sl_price = 0.0
-                target_price = (entry_price + float(p['target_points'])) if (pos == 1 and p['use_target']) else ((entry_price - float(p['target_points'])) if (pos == -1 and p['use_target']) else 0.0)
-                if p['exit_mode'] == 'atr_trail' and atr_trail is not None:
-                    a = float(atr_trail[i])
-                    if np.isfinite(a):
-                        trail_price = (entry_price - float(p['atr_trail_mult']) * a) if pos == 1 else (entry_price + float(p['atr_trail_mult']) * a)
-                max_fav = 0.0
-                max_adv = 0.0
-                pending_entry = 0
+                    pos = int(pending_entry)
+                    entry_price = o[i] + slip if pos == 1 else o[i] - slip
+                    entry_idx = i
+                    entry_ts = ts[i]
+                    entry_lot_size = nifty_lot_size(ts[i])
+                    if p['exit_mode'] == 'candle_buffer':
+                        sl_price = (float(pending_signal_low) - float(p['sl_points'])) if pos == 1 else (float(pending_signal_high) + float(p['sl_points']))
+                    elif p['use_sl']:
+                        sl_price = (entry_price - float(p['sl_points'])) if pos == 1 else (entry_price + float(p['sl_points']))
+                    else:
+                        sl_price = 0.0
+                    target_price = (entry_price + float(p['target_points'])) if (pos == 1 and p['use_target']) else ((entry_price - float(p['target_points'])) if (pos == -1 and p['use_target']) else 0.0)
+                    if p['exit_mode'] == 'atr_trail' and atr_trail is not None and i > 0:
+                        a = float(atr_trail[i - 1])
+                        if np.isfinite(a):
+                            trail_price = (entry_price - float(p['atr_trail_mult']) * a) if pos == 1 else (entry_price + float(p['atr_trail_mult']) * a)
+                    max_fav = 0.0
+                    max_adv = 0.0
+                    pending_entry = 0
 
             # Immediate exits: stop loss, target, Supertrend trail, ATR trail.
             if pos != 0:
@@ -683,39 +694,75 @@ class BacktestEngine:
                 reason = None
                 sl_active = p['use_sl'] or p['exit_mode'] == 'candle_buffer'
                 if sl_active and sl_price:
-                    if long and l[i] <= sl_price:
-                        exit_px = sl_price
-                        reason = 'stop_loss'
-                    elif (not long) and h[i] >= sl_price:
-                        exit_px = sl_price
-                        reason = 'stop_loss'
+                    if long:
+                        if o[i] <= sl_price:
+                            exit_px = float(o[i])
+                            reason = 'stop_loss'
+                        elif l[i] <= sl_price:
+                            exit_px = sl_price
+                            reason = 'stop_loss'
+                    else:
+                        if o[i] >= sl_price:
+                            exit_px = float(o[i])
+                            reason = 'stop_loss'
+                        elif h[i] >= sl_price:
+                            exit_px = sl_price
+                            reason = 'stop_loss'
                 if exit_px is None and p['use_target'] and target_price:
-                    if long and h[i] >= target_price:
-                        exit_px = target_price
-                        reason = 'target'
-                    elif (not long) and l[i] <= target_price:
-                        exit_px = target_price
-                        reason = 'target'
+                    if long:
+                        if o[i] >= target_price:
+                            exit_px = float(o[i])
+                            reason = 'target'
+                        elif h[i] >= target_price:
+                            exit_px = target_price
+                            reason = 'target'
+                    else:
+                        if o[i] <= target_price:
+                            exit_px = float(o[i])
+                            reason = 'target'
+                        elif l[i] <= target_price:
+                            exit_px = target_price
+                            reason = 'target'
+                # Use the previous bar's Supertrend line: the current bar's
+                # line is only known after the bar closes (lookahead bias).
+                # A gap through the stop fills at the open, not the stale level.
                 if exit_px is None and p['exit_mode'] == 'supertrend_trail':
-                    line = l_fast[i]
+                    line = l_fast[i - 1] if i > 0 else np.nan
                     if np.isfinite(line):
-                        if long and l[i] <= line:
-                            exit_px = float(min(line, h[i]))
-                            reason = 'supertrend_trail'
-                        elif (not long) and h[i] >= line:
-                            exit_px = float(max(line, l[i]))
-                            reason = 'supertrend_trail'
+                        if long:
+                            if o[i] <= line:
+                                exit_px = float(o[i])
+                                reason = 'supertrend_trail'
+                            elif l[i] <= line:
+                                exit_px = float(line)
+                                reason = 'supertrend_trail'
+                        else:
+                            if o[i] >= line:
+                                exit_px = float(o[i])
+                                reason = 'supertrend_trail'
+                            elif h[i] >= line:
+                                exit_px = float(line)
+                                reason = 'supertrend_trail'
+                # Lag the ATR and the ratchet inputs by one bar (lookahead bias).
                 if exit_px is None and p['exit_mode'] == 'atr_trail' and atr_trail is not None:
-                    a = float(atr_trail[i])
+                    a = float(atr_trail[i - 1]) if i > 0 else np.nan
+                    hi_prev = float(h[i - 1]) if i > 0 else float(h[i])
+                    lo_prev = float(l[i - 1]) if i > 0 else float(l[i])
                     if np.isfinite(a):
                         if long:
-                            trail_price = max(trail_price, float(h[i]) - float(p['atr_trail_mult']) * a)
-                            if l[i] <= trail_price:
+                            trail_price = max(trail_price, hi_prev - float(p['atr_trail_mult']) * a)
+                            if o[i] <= trail_price:
+                                exit_px = float(o[i])
+                                reason = 'atr_trail'
+                            elif l[i] <= trail_price:
                                 exit_px = float(trail_price)
                                 reason = 'atr_trail'
                         else:
-                            trail_price = min(trail_price, float(l[i]) + float(p['atr_trail_mult']) * a)
-                            if h[i] >= trail_price:
+                            trail_price = min(trail_price, lo_prev + float(p['atr_trail_mult']) * a)
+                            if o[i] >= trail_price:
+                                exit_px = float(o[i])
+                                reason = 'atr_trail'
+                            elif h[i] >= trail_price:
                                 exit_px = float(trail_price)
                                 reason = 'atr_trail'
                 if exit_px is not None:
