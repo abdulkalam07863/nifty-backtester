@@ -1246,6 +1246,10 @@
       score: c.score,
     }));
     const parentsToRefine = saved.slice().concat(failedCandidates);
+    // Track non-qualifying children found during Phase 3 so Phase 4 can mine
+    // every parameter for failing strategies too, not only saved sets.
+    const phase3Failed = [];
+    const phase3FailedSeen = new Set();
     let parentIdx = 0;
     let turns = 0;
     const maxTurns = REFINE_BUDGET * 2; // guards against parents that fail to run
@@ -1277,6 +1281,13 @@
         childGenome = canon(childGenome, currentMineMode);
         const c = await evaluate(childGenome, { save: false });
         if (c) {
+          if (!c.qualifies && c.genome) {
+            const fsig = sigOf(c.genome);
+            if (!phase3FailedSeen.has(fsig) && phase3Failed.length < 20) {
+              phase3FailedSeen.add(fsig);
+              phase3Failed.push({ genome: c.genome, summary: (c.params ? summarize(c.params) : '') + ' (failed)', score: c.score });
+            }
+          }
           pushTop(c);
           const reducesLosses = baselineLosses > 0 && Number(c.stats.losses) < baselineLosses;
           const raisesWinRate = Number(c.stats.win_rate) > baselineWinRate;
@@ -1297,7 +1308,21 @@
     // Phase 4: mine every parameter. Coordinate descent over each parameter's
     // full domain for the best refined candidates, so no parameter is left
     // untried. A change is kept only when it reduces losses or raises win rate.
-    const descentSeeds = saved.slice(0, 6);
+    // Seed coordinate descent from saved sets AND from failed (non-qualifying)
+    // candidates, so every parameter is mined for failing strategies too.
+    const descentSeedEntries = [];
+    const descentSeedSeen = new Set();
+    function addDescentSeed(e) {
+      if (!e || !e.genome) return;
+      const s = sigOf(e.genome);
+      if (descentSeedSeen.has(s)) return;
+      descentSeedSeen.add(s);
+      descentSeedEntries.push(e);
+    }
+    for (const e of saved) addDescentSeed(e);
+    for (const e of failedCandidates) addDescentSeed(e);
+    for (const e of phase3Failed) addDescentSeed(e);
+    const descentSeeds = descentSeedEntries.slice(0, 12);
     for (const seed of descentSeeds) {
       if (stopRequested) break;
       if (evals - p3Start >= REFINE_BUDGET && Date.now() - p3t0 > REFINE_TIME_LIMIT_MS) break;
