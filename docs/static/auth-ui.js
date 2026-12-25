@@ -43,8 +43,8 @@
     if (overlay) overlay.remove();
     overlay = el('div', { class: 'auth-overlay' });
     const card = el('div', { class: 'auth-card' });
-    const title = el('h2', { id: 'authTitle', text: mode === 'setup' ? 'Create admin account' : 'Sign in' });
-    const hint = el('p', { class: 'muted small', text: mode === 'setup' ? 'This is the one-time admin setup. Choose your admin user ID and password.' : 'Enter your user ID and password.' });
+    const title = el('h2', { id: 'authTitle', text: 'Sign in' });
+    const hint = el('p', { class: 'muted small', text: 'Enter your user ID and password.' });
     const userLabel = el('label', { text: 'User ID' });
     const userIn = el('input', { id: 'authUser', type: 'text', autocomplete: 'username' });
     userLabel.appendChild(userIn);
@@ -53,7 +53,7 @@
     passLabel.appendChild(passIn);
     const err = el('div', { class: 'auth-error', id: 'authError' });
     const row = el('div', { class: 'row' });
-    const btn = el('button', { class: 'btn primary', type: 'button', text: mode === 'setup' ? 'Create admin' : 'Sign in' });
+    const btn = el('button', { class: 'btn primary', type: 'button', text: 'Sign in' });
     row.appendChild(btn);
     card.appendChild(title);
     card.appendChild(hint);
@@ -71,7 +71,7 @@
       try {
         const u = userIn.value.trim().toLowerCase();
         const p = passIn.value;
-        const user = mode === 'setup' ? await auth.setup(u, p) : await auth.login(u, p);
+        const user = await auth.login(u, p);
         overlay.remove();
         overlay = null;
         onAuthenticated(user);
@@ -84,7 +84,7 @@
         }
       } finally {
         btn.disabled = false;
-        btn.textContent = mode === 'setup' ? 'Create admin' : 'Sign in';
+        btn.textContent = 'Sign in';
       }
     });
     passIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') btn.click(); });
@@ -117,8 +117,8 @@
       onAuthenticated(user);
       return;
     }
-    const hasAccount = localStorage.getItem('nifty_setup_done') === '1';
-    showOverlay(hasAccount ? 'login' : 'setup');
+    const hasAccount = true;
+    showOverlay('login');
   }
 
   // Admin modal
