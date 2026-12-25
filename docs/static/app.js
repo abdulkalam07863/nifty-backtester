@@ -887,6 +887,10 @@
       const meta = $('metaLine');
       if (meta && meta.textContent.indexOf('Best saved strategy') < 0) meta.textContent += ' · Best saved strategy';
     }
+    // Check saved strategies for losing trades after the page is ready.
+    if (window.NiftyMiner && typeof window.NiftyMiner.autoRefine === 'function') {
+      window.NiftyMiner.autoRefine();
+    }
   }
 
   // Expose a small API so the strategy miner can read and load parameter sets.

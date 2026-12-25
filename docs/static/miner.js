@@ -10,6 +10,9 @@
   const RANDOM_N = 100;        // pure random runs before local search starts
   const TIME_LIMIT_MS = 90000; // hard stop for search phases
   const REFINE_TIME_LIMIT_MS = 60000; // hard stop for Phase 3
+  const AUTO_BUDGET = 120;         // child runs for automatic load refinement
+  const AUTO_TIME_LIMIT_MS = 45000; // hard stop for automatic load refinement
+  const AUTO_STORE_KEY = 'niftyMiner.autoRefined.v1';
   const RF_MIN = 1.1;          // minimum profit factor to save a set
   const ENGINE_REV = 4;        // bump when engine math changes; old saved stats are refreshed on load
 
@@ -91,6 +94,7 @@
   let currentMineMode = 'mixed';
   let mining = false;
   let stopRequested = false;
+  let autoRefineRunning = false;
 
   // ------------------------------------------------------------ storage + ordering
   const db = (typeof firebase !== 'undefined' && firebase.firestore) ? firebase.firestore() : null;
@@ -514,6 +518,53 @@
     return GENOME_KEYS.map((k) => String(c[k])).join('|');
   }
 
+  function refineInfo(parentSummary, pr, newParams, newStats) {
+    const oldP = (pr && pr.params) ? pr.params : {};
+    const newP = newParams || {};
+    return {
+      parentSummary: parentSummary || '',
+      oldSl: oldP.sl_points === undefined ? null : oldP.sl_points,
+      newSl: newP.sl_points === undefined ? null : newP.sl_points,
+      oldTgt: oldP.target_points === undefined ? null : oldP.target_points,
+      newTgt: newP.target_points === undefined ? null : newP.target_points,
+      oldLosses: Number(pr && pr.stats && pr.stats.losses) || 0,
+      newLosses: Number(newStats && newStats.losses) || 0,
+      oldWinRate: Number(pr && pr.stats && pr.stats.win_rate) || 0,
+      newWinRate: Number(newStats && newStats.win_rate) || 0,
+    };
+  }
+
+  function nearestDomain(key, val) {
+    const arr = GENOME_DOMAINS[key];
+    if (!Array.isArray(arr) || !arr.length) return val;
+    let bestV = arr[0], bestD = Math.abs(arr[0] - val);
+    for (const v of arr) {
+      const d = Math.abs(v - val);
+      if (d < bestD) { bestD = d; bestV = v; }
+    }
+    return bestV;
+  }
+
+  // Risk values and baseline stats from one strategy's own trades.
+  function deriveRisk(pr) {
+    const pTrades = (pr && Array.isArray(pr.trades)) ? pr.trades : [];
+    const pWins = pTrades.filter((t) => Number(t.pnl_points) > 0);
+    const pLosses = pTrades.filter((t) => Number(t.pnl_points) < 0);
+    const avgWin = pWins.length
+      ? pWins.reduce((a, t) => a + Number(t.pnl_points), 0) / pWins.length : 0;
+    const avgLoss = pLosses.length
+      ? pLosses.reduce((a, t) => a + Math.abs(Number(t.pnl_points)), 0) / pLosses.length : 0;
+    return {
+      losses: pLosses.length,
+      avgWin: avgWin,
+      avgLoss: avgLoss,
+      derivedSl: avgLoss > 0 ? nearestDomain('sl', avgLoss) : null,
+      derivedTgt: avgWin > 0 ? nearestDomain('tgt', avgWin) : null,
+      baselineLosses: Number(pr && pr.stats && pr.stats.losses) || 0,
+      baselineWinRate: Number(pr && pr.stats && pr.stats.win_rate) || 0,
+    };
+  }
+
   function genomeToParams(g, base, mode) {
     const m = String(mode || (base && base.indicator_mode) || currentMineMode || 'mixed').toLowerCase();
     const c = canon(g, m);
@@ -769,6 +820,20 @@
   }
   function signCls(v) { return Number(v) > 0 ? 'pos' : (Number(v) < 0 ? 'neg' : 'neutral'); }
 
+  // Short old → new note for a refined saved set.
+  function refineNote(e) {
+    const r = e && e.refine;
+    if (!r) return '';
+    const pair = (a, b, fmt) => {
+      const show = (v) => (v === null || v === undefined || v === '' || Number.isNaN(Number(v))) ? '—' : fmt(v);
+      return show(a) + ' → ' + show(b);
+    };
+    return 'SL ' + pair(r.oldSl, r.newSl, (v) => fmtPlain(v, 0)) +
+      ' · Target ' + pair(r.oldTgt, r.newTgt, (v) => fmtPlain(v, 0)) + '\n' +
+      'Losses ' + pair(r.oldLosses, r.newLosses, (v) => String(Math.round(Number(v) || 0))) +
+      ' · Win ' + pair(r.oldWinRate, r.newWinRate, (v) => fmtPlain(v, 1) + '%');
+  }
+
   // ------------------------------------------------------------ CSV
   function csvCell(v) {
     if (v === null || v === undefined) return '';
@@ -781,7 +846,8 @@
     const headers = ['rank', 'summary', 'strategy', 'strategy_name', 'timeframe', 'start', 'end',
       'trades', 'win_rate_pct', 'profit_factor', 'return_pct', 'net_pnl',
       'cagr_pct', 'max_drawdown_pct', 'avg_trade', 'wins', 'losses', 'buy_hold_pct',
-      'saved_at'];
+      'refined_from', 'old_sl', 'new_sl', 'old_target', 'new_target',
+      'old_losses', 'new_losses', 'old_win_rate', 'new_win_rate', 'saved_at'];
     const seen = new Set(headers);
     const paramKeys = [];
     saved.forEach((e) => {
@@ -798,6 +864,11 @@
         i + 1, e.summary, p.strategy || 'supertrend', strategyName(p), p.timeframe || '', p.start || '', p.end || '',
         s.trades, s.win_rate, s.profit_factor, s.return_pct, s.net_pnl,
         s.cagr_pct, s.max_drawdown_pct, s.avg_trade, s.wins, s.losses, s.buy_hold_pct,
+        e.refine ? (e.refine.parentSummary || '') : '',
+        e.refine ? e.refine.oldSl : '', e.refine ? e.refine.newSl : '',
+        e.refine ? e.refine.oldTgt : '', e.refine ? e.refine.newTgt : '',
+        e.refine ? e.refine.oldLosses : '', e.refine ? e.refine.newLosses : '',
+        e.refine ? e.refine.oldWinRate : '', e.refine ? e.refine.newWinRate : '',
         e.ts ? new Date(e.ts).toISOString() : '',
       ].concat(paramKeys.map((k) => p[k])).map(csvCell).join(','));
     });
@@ -848,7 +919,7 @@
     if (!saved.length) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
-      td.colSpan = 9; td.className = 'empty';
+      td.colSpan = 10; td.className = 'empty';
       td.textContent = 'Mined sets that pass the filter (min trades, profit factor ≥ ' + RF_MIN + ') appear here and stay saved in this browser.';
       tr.appendChild(td); tbody.appendChild(tr);
       return;
@@ -857,7 +928,7 @@
     if (!visible.length) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
-      td.colSpan = 9; td.className = 'empty';
+      td.colSpan = 10; td.className = 'empty';
       td.textContent = 'No mined sets with win rate ≥ ' + fmtPlain(winRateThreshold, 1) + '%. Lower the threshold or clear the filter.';
       tr.appendChild(td); tbody.appendChild(tr);
       return;
@@ -866,9 +937,21 @@
     const frag = document.createDocumentFragment();
     visible.forEach((e, idx) => {
       const tr = document.createElement('tr');
+      [String(idx + 1), e.summary].forEach((val) => {
+        const td = document.createElement('td');
+        td.textContent = val;
+        tr.appendChild(td);
+      });
+      const refCell = document.createElement('td');
+      refCell.style.whiteSpace = 'pre-line';
+      if (e.refine) {
+        refCell.textContent = (e.refine.parentSummary ? 'From: ' + e.refine.parentSummary + '\n' : '') + refineNote(e);
+        refCell.title = 'Refined from: ' + (e.refine.parentSummary || 'saved set');
+      } else {
+        refCell.textContent = '—';
+      }
+      tr.appendChild(refCell);
       const cells = [
-        String(idx + 1),
-        e.summary,
         strategyName(e.params),
         String(e.stats.trades),
         fmtPlain(e.stats.win_rate, 1) + '%',
@@ -879,8 +962,8 @@
       cells.forEach((val, ci) => {
         const td = document.createElement('td');
         td.textContent = val;
-        if (ci === 3 || ci === 4 || ci === 5) td.className = 'num';
-        if (ci === 6 || ci === 7) td.className = 'num ' + signCls(e.stats.return_pct);
+        if (ci === 1 || ci === 2 || ci === 3) td.className = 'num';
+        if (ci === 4 || ci === 5) td.className = 'num ' + signCls(e.stats.return_pct);
         tr.appendChild(td);
       });
       const act = document.createElement('td');
@@ -1004,6 +1087,7 @@
       params: cand.params, genome: cand.genome, summary: summarize(cand.params),
       stats: pickStats(cand.stats),
     };
+    if (cand.refine) entry.refine = cand.refine;
     const idx = saved.findIndex((x) => x.id === id);
     if (idx >= 0) {
       if (cand.score <= saved[idx].score) return false;
@@ -1018,6 +1102,7 @@
 
   async function runMining() {
     if (mining) return;
+    if (autoRefinePromise) { try { await autoRefinePromise; } catch (err) { /* ignore */ } }
     const app = window.NiftyApp;
     if (!app || !app.getParams) { setMineStatus('App is still loading. Try again in a second.'); return; }
     const base = app.getParams();
@@ -1127,16 +1212,6 @@
     // saved strategy, collect that strategy's own losing trades, set its risk
     // parameters from those losses, then try mutations. A child is kept only
     // when it reduces losses or raises the win rate compared with its parent.
-    function nearestDomain(key, val) {
-      const arr = GENOME_DOMAINS[key];
-      if (!Array.isArray(arr) || !arr.length) return val;
-      let bestV = arr[0], bestD = Math.abs(arr[0] - val);
-      for (const v of arr) {
-        const d = Math.abs(v - val);
-        if (d < bestD) { bestD = d; bestV = v; }
-      }
-      return bestV;
-    }
     const p3t0 = Date.now();
     const p3Start = evals;
     let refined = 0;
@@ -1147,7 +1222,7 @@
       let out = null;
       try {
         const r = await window.NiftyEngine.run(genomeToParams(genome, base, currentMineMode));
-        if (r && Array.isArray(r.trades) && r.stats) out = { trades: r.trades, stats: r.stats };
+        if (r && Array.isArray(r.trades) && r.stats) out = { trades: r.trades, stats: r.stats, params: r.meta && r.meta.params };
       } catch (err) { errors++; }
       parentRunCache.set(sig, out);
       return out;
@@ -1167,17 +1242,11 @@
       const pr = await runParent(parentGenome);
       if (!pr) continue;
       // Use this strategy's own trades, not the trades of all saved sets.
-      const pTrades = pr.trades;
-      const pWins = pTrades.filter((t) => Number(t.pnl_points) > 0);
-      const pLosses = pTrades.filter((t) => Number(t.pnl_points) < 0);
-      const avgWin = pWins.length
-        ? pWins.reduce((a, t) => a + Number(t.pnl_points), 0) / pWins.length : 0;
-      const avgLoss = pLosses.length
-        ? pLosses.reduce((a, t) => a + Math.abs(Number(t.pnl_points)), 0) / pLosses.length : 0;
-      const baselineLosses = Number(pr.stats.losses) || 0;
-      const baselineWinRate = Number(pr.stats.win_rate) || 0;
-      const derivedSl = avgLoss > 0 ? nearestDomain('sl', avgLoss) : null;
-      const derivedTgt = avgWin > 0 ? nearestDomain('tgt', avgWin) : null;
+      const risk = deriveRisk(pr);
+      const baselineLosses = risk.baselineLosses;
+      const baselineWinRate = risk.baselineWinRate;
+      const derivedSl = risk.derivedSl;
+      const derivedTgt = risk.derivedTgt;
       if (derivedSl !== null) parentGenome.sl = derivedSl;
       if (derivedTgt !== null) parentGenome.tgt = derivedTgt;
       parentGenome = canon(parentGenome, currentMineMode);
@@ -1196,6 +1265,7 @@
           const keep = c.qualifies && (reducesLosses || raisesWinRate);
           if (keep) {
             refined++;
+            c.refine = refineInfo(parentEntry && parentEntry.summary, pr, c.params, c.stats);
             if (!best || c.score > (best.score || 0)) best = c;
             parentGenome = c.genome;
             addToSaved(c, base);
@@ -1246,6 +1316,129 @@
     mineBtn.disabled = false; stopBtn.disabled = true;
   }
 
+  // ------------------------------------------------------------ auto refine on load
+  let autoRefinePromise = null;
+
+  function autoStateSig(base, dataEnd) {
+    return [ENGINE_REV, String(base.start), String(base.end),
+      String(base.indicator_mode || 'mixed').toLowerCase(), String(dataEnd || '')].join('|');
+  }
+  function loadAutoDone(sig) {
+    try {
+      const raw = localStorage.getItem(AUTO_STORE_KEY);
+      const st = raw ? JSON.parse(raw) : null;
+      if (st && st.sig === sig && Array.isArray(st.ids)) return new Set(st.ids);
+    } catch (e) { /* ignore */ }
+    return new Set();
+  }
+  function saveAutoDone(sig, ids) {
+    try { localStorage.setItem(AUTO_STORE_KEY, JSON.stringify({ sig: sig, ids: Array.from(ids) })); } catch (e) { /* ignore */ }
+  }
+
+  // Check saved strategies on app load. Each saved set is checked and refined
+  // at most once for the same engine, date range, mode and data version.
+  async function doAutoRefine() {
+    if (!window.NiftyEngine || typeof window.NiftyEngine.run !== 'function') return null;
+    if (mining || autoRefineRunning) return null;
+    const app = window.NiftyApp;
+    if (!app || typeof app.getParams !== 'function') return null;
+    const base = app.getParams();
+    if (!base.start || !base.end || base.start > base.end) return null;
+    if (!(Number(base.capital) > 0) || !(Number(base.qty) > 0)) return null;
+    const mode = String(base.indicator_mode || 'mixed').toLowerCase();
+    let dataEnd = '';
+    try {
+      if (window.NiftyAuth && typeof window.NiftyAuth.fetchMeta === 'function') {
+        const meta = await window.NiftyAuth.fetchMeta();
+        dataEnd = (meta && meta.data_end) || '';
+      }
+    } catch (e) { dataEnd = ''; }
+    const sig = autoStateSig(base, dataEnd);
+    const done = loadAutoDone(sig);
+    const candidates = saved.filter((e) => e && e.genome && !done.has(e.id));
+    if (!candidates.length) return { checked: 0, withLosses: 0, refined: 0 };
+    currentMineMode = mode;
+    autoRefineRunning = true;
+    const t0 = Date.now();
+    let checked = 0, withLosses = 0, refined = 0, childRuns = 0, errors = 0;
+    const parentRunCache = new Map();
+    setMineStatus('Checking saved strategies for losing trades… 0/' + candidates.length);
+    try {
+      for (const entry of candidates) {
+        if (Date.now() - t0 > AUTO_TIME_LIMIT_MS) break;
+        let parentGenome = canon(normalizeGenome(entry.genome), currentMineMode);
+        const psig = sigOf(parentGenome);
+        let pr;
+        if (parentRunCache.has(psig)) pr = parentRunCache.get(psig);
+        else {
+          try {
+            const r = await window.NiftyEngine.run(genomeToParams(parentGenome, base, currentMineMode));
+            pr = (r && Array.isArray(r.trades) && r.stats)
+              ? { trades: r.trades, stats: r.stats, params: r.meta && r.meta.params } : null;
+          } catch (err) { pr = null; errors++; }
+          parentRunCache.set(psig, pr);
+        }
+        checked++;
+        if (pr) {
+          const risk = deriveRisk(pr);
+          if (risk.losses > 0) {
+            withLosses++;
+            if (risk.derivedSl !== null) parentGenome.sl = risk.derivedSl;
+            if (risk.derivedTgt !== null) parentGenome.tgt = risk.derivedTgt;
+            parentGenome = canon(parentGenome, currentMineMode);
+            for (let k = 0; k < 4 && childRuns < AUTO_BUDGET && Date.now() - t0 <= AUTO_TIME_LIMIT_MS; k++) {
+              let childGenome = mutate(parentGenome);
+              if (risk.derivedSl !== null) childGenome.sl = risk.derivedSl;
+              if (risk.derivedTgt !== null) childGenome.tgt = risk.derivedTgt;
+              childGenome = canon(childGenome, currentMineMode);
+              childRuns++;
+              let r;
+              try { r = await window.NiftyEngine.run(genomeToParams(childGenome, base, currentMineMode)); }
+              catch (err) { errors++; continue; }
+              const s = r && r.stats;
+              if (!s) continue;
+              const reducesLosses = risk.baselineLosses > 0 && Number(s.losses) < risk.baselineLosses;
+              const raisesWinRate = Number(s.win_rate) > risk.baselineWinRate;
+              if (qualifies(s, 1) && (reducesLosses || raisesWinRate)) {
+                refined++;
+                const params = (r.meta && r.meta.params) ? r.meta.params : genomeToParams(childGenome, base, currentMineMode);
+                const cand = {
+                  genome: childGenome, params: params, stats: Object.assign({}, s),
+                  score: scoreOf(s), qualifies: true,
+                  refine: refineInfo(entry.summary, pr, params, s),
+                };
+                addToSaved(cand, base);
+                done.add(sigOf(childGenome) + '#' + currentMineMode + '@' + base.start + '..' + base.end);
+                parentGenome = childGenome;
+              }
+            }
+          }
+        }
+        done.add(entry.id);
+        saveAutoDone(sig, done);
+        if (checked % 2 === 0 || checked === candidates.length) {
+          setMineStatus('Auto refinement: ' + checked + '/' + candidates.length + ' checked · ' +
+            withLosses + ' with losses · ' + refined + ' improved');
+          await sleep(0);
+        }
+        if (checked % 5 === 0) renderSaved(false);
+      }
+    } finally {
+      autoRefineRunning = false;
+    }
+    if (checked) { sortSavedInPlace(currentSort); persist(); renderSaved(false); }
+    const secs = ((Date.now() - t0) / 1000).toFixed(1);
+    setMineStatus('Auto refinement done in ' + secs + 's · ' + checked + ' checked · ' +
+      withLosses + ' with losses · ' + refined + ' improved' + (errors ? ' · ' + errors + ' failed' : ''));
+    return { checked: checked, withLosses: withLosses, refined: refined, childRuns: childRuns, errors: errors };
+  }
+
+  function autoRefine() {
+    if (autoRefinePromise) return autoRefinePromise;
+    autoRefinePromise = doAutoRefine().catch(() => null).finally(() => { autoRefinePromise = null; });
+    return autoRefinePromise;
+  }
+
   // ------------------------------------------------------------ init
   async function init() {
     if (!$('mineBtn')) return;
@@ -1284,6 +1477,7 @@
   // Exposed for tests and for the console.
   window.NiftyMiner = {
     run: runMining,
+    autoRefine: autoRefine,
     loadSaved: loadSaved,
     refreshSaved: refreshSaved,
     getSaved: () => saved.slice(),
