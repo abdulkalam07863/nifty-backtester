@@ -47,7 +47,10 @@
             <option value="atr_trail">ATR trailing</option>
           </select>
         </label>
-        <p class="hint">Signals use the bar close. Orders fill at the next bar open. Long: all enabled RSI filters are above their long levels, and enabled EMAs are stacked EMA 1 &gt; EMA 2 &gt; ... with close above EMA 1. Short is the reverse. Higher-timeframe values are used only after their candle closes.</p>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="use_prev_candle"><span>Previous candle H/L filter</span></label>
+        </div>
+        <p class="hint">Signals use the bar close. Orders fill at the next bar open. Long: all enabled RSI filters are above their long levels, and enabled EMAs are stacked EMA 1 &gt; EMA 2 &gt; ... with close above EMA 1. Short is the reverse. Higher-timeframe values are used only after their candle closes. When Previous candle H/L filter is on, long also needs close above the previous candle high, and short needs close below the previous candle low.</p>
       </section>
 
       <section class="control-group">
@@ -484,7 +487,7 @@
 
 <script src="../static/vendor/lightweight-charts.standalone.production.js"></script>
 <script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
-<script src="engine.js?v=2"></script>
-<script src="app.js?v=2"></script>
+<script src="engine.js?v=3"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

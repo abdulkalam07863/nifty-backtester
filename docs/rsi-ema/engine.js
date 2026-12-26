@@ -14,7 +14,7 @@
 
   const DEFAULTS = {
     timeframe: '5m', start: '2025-07-01', end: '2026-12-18',
-    direction: 'both', exit_mode: 'signal',
+    direction: 'both', exit_mode: 'signal', use_prev_candle: false,
     rsi_use1: true, rsi_tf1: '1D', rsi_period1: 14, rsi_long1: 50, rsi_short1: 50,
     rsi_use2: true, rsi_tf2: '240m', rsi_period2: 14, rsi_long2: 50, rsi_short2: 50,
     rsi_use3: true, rsi_tf3: '30m', rsi_period3: 14, rsi_long3: 50, rsi_short3: 50,
@@ -360,6 +360,7 @@
     p.target_points = asNum(p.target_points, 'Target (points)', 0.0001, 100000);
     p.atr_trail_period = asInt(p.atr_trail_period, 'ATR trail period', 1, 200);
     p.atr_trail_mult = asNum(p.atr_trail_mult, 'ATR trail multiplier', 0.05, 50);
+    p.use_prev_candle = asBool(p.use_prev_candle);
     return p;
   }
 
@@ -440,7 +441,8 @@
     const allowShort = p.direction === 'both' || p.direction === 'short';
     const longOk = new Uint8Array(n);
     const shortOk = new Uint8Array(n);
-    const hasFilters = rsiSlots.length > 0 || emaSlots.length > 0;
+    const usePrevCandle = !!p.use_prev_candle;
+    const hasFilters = rsiSlots.length > 0 || emaSlots.length > 0 || usePrevCandle;
 
     for (let i = 0; i < n; i++) {
       let lb = allowLong;
@@ -461,6 +463,13 @@
             if (!Number.isFinite(prev) || !Number.isFinite(cur)) { lb = false; sb = false; break; }
             if (!(prev > cur)) lb = false;
             if (!(prev < cur)) sb = false;
+          }
+        }
+        if (usePrevCandle) {
+          if (i < 1) { lb = false; sb = false; }
+          else {
+            if (!(c[i] > h[i - 1])) lb = false;
+            if (!(c[i] < l[i - 1])) sb = false;
           }
         }
       } else {
