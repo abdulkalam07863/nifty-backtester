@@ -53,9 +53,9 @@
   color: var(--text);
 }
 
-#divMineStatus {
-  white-space: pre-line;
-}
+#divMineStatus { white-space: pre-line; }
+#divMineTable th.sortable { cursor: pointer; user-select: none; }
+#divMineTable th.sortable:hover { text-decoration: underline; }
 
 @media (max-width: 700px) {
   .chart-card .legend { max-width: 100%; justify-content: flex-start; }

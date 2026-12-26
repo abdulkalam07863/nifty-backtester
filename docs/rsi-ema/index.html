@@ -514,14 +514,14 @@
           <thead>
           <tr>
             <th>#</th>
-            <th>Timeframe</th>
+            <th class="sortable" data-sort="tf">Timeframe</th>
             <th>Parameters</th>
             <th>Refinement (old → new)</th>
-            <th class="num">Trades</th>
-            <th class="num">Win %</th>
-            <th class="num">PF</th>
-            <th class="num">Return</th>
-            <th class="num">Net P&amp;L</th>
+            <th class="num sortable" data-sort="trades">Trades</th>
+            <th class="num sortable" data-sort="win_rate">Win %</th>
+            <th class="num sortable" data-sort="profit_factor">PF</th>
+            <th class="num sortable" data-sort="return_pct">Return</th>
+            <th class="num sortable" data-sort="net_pnl">Net P&amp;L</th>
             <th>Action</th>
           </tr>
           </thead>
@@ -562,6 +562,6 @@
 <script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
 <script src="engine.js?v=5"></script>
 <script src="app.js?v=6"></script>
-<script src="div-miner.js?v=1"></script>
+<script src="div-miner.js?v=2"></script>
 </body>
 </html>

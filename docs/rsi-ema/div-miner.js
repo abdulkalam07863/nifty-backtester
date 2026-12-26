@@ -42,6 +42,8 @@
   let totalRuns = 0;
   let failedByTf = new Map();
   let renderPending = false;
+  let sortKey = 'tf';
+  let sortDir = 'asc';
 
   // ------------------------------------------------------------ helpers
   function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
@@ -466,8 +468,31 @@
   }
 
   // ------------------------------------------------------------ render
+  function metricOf(e, key) {
+    const s = e && e.stats ? e.stats : {};
+    if (key === 'trades') return Number(s.trades) || 0;
+    if (key === 'win_rate') return Number(s.win_rate) || 0;
+    if (key === 'profit_factor') return s.profit_factor === null || s.profit_factor === undefined ? -Infinity : Number(s.profit_factor);
+    if (key === 'return_pct') return Number(s.return_pct) || 0;
+    if (key === 'net_pnl') return Number(s.net_pnl) || 0;
+    if (key === 'score') return scoreOfEntry(e);
+    if (key === 'tf') return ALL_TFS.indexOf(e.tf);
+    return 0;
+  }
   function sortSaved() {
     saved.sort((a, b) => {
+      if (sortKey === 'tf') {
+        const ta = ALL_TFS.indexOf(a.tf);
+        const tb = ALL_TFS.indexOf(b.tf);
+        if (ta !== tb) return ta - tb;
+        return scoreOfEntry(b) - scoreOfEntry(a);
+      }
+      const av = metricOf(a, sortKey);
+      const bv = metricOf(b, sortKey);
+      let cmp = 0;
+      if (av < bv) cmp = -1; else if (av > bv) cmp = 1;
+      if (cmp !== 0) return sortDir === 'asc' ? cmp : -cmp;
+      // tie-break by timeframe then score
       const ta = ALL_TFS.indexOf(a.tf);
       const tb = ALL_TFS.indexOf(b.tf);
       if (ta !== tb) return ta - tb;
@@ -629,6 +654,14 @@
     URL.revokeObjectURL(url);
   }
 
+  function updateSortIndicators() {
+    document.querySelectorAll('#divMineTable thead th.sortable').forEach((th) => {
+      const base = th.textContent.replace(/[▲▼]$/, '').trim();
+      const key = th.getAttribute('data-sort');
+      th.textContent = base + (key === sortKey ? (sortDir === 'asc' ? ' ▲' : ' ▼') : '');
+    });
+  }
+
   // ------------------------------------------------------------ init
   function init() {
     if (!$('divMineStartBtn')) return;
@@ -636,6 +669,16 @@
     renderSaved();
     $('divMineStartBtn').addEventListener('click', runLoop);
     $('divMineStopBtn').addEventListener('click', stop);
+    updateSortIndicators();
+    document.querySelectorAll('#divMineTable thead th.sortable').forEach((th) => {
+      th.addEventListener('click', () => {
+        const key = th.getAttribute('data-sort');
+        if (sortKey === key) sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+        else { sortKey = key; sortDir = (key === 'tf') ? 'asc' : 'desc'; }
+        updateSortIndicators();
+        renderSaved();
+      });
+    });
     if ($('divMineDownloadBtn')) $('divMineDownloadBtn').addEventListener('click', downloadCsv);
     if ($('divMineClearBtn')) {
       $('divMineClearBtn').addEventListener('click', () => {
