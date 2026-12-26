@@ -323,11 +323,25 @@
     attachResize(rsiChart, rsiEl);
     const rsiLegend = [];
     let firstRsi = null;
+    const rsiSeriesBySlot = new Map();
     for (const s of chartData.rsi_series) {
       const color = RSI_COLORS[(s.slot - 1) % RSI_COLORS.length];
       const series = lineSeries(rsiChart, s.points, { color: color, lineWidth: 1 });
+      rsiSeriesBySlot.set(s.slot, series);
       if (!firstRsi) firstRsi = series;
       rsiLegend.push({ color: color, label: 'RSI ' + s.slot + ' · ' + tfLabel(s.tf) + ' · ' + s.period + ' (>' + s.long + '/<' + s.short + ')' });
+    }
+    const divInfo = chartData.divergence;
+    if (divInfo && divInfo.points && divInfo.points.length) {
+      let divSeries = null;
+      const match = chartData.rsi_series.find((s) => s.tf === tf && Number(s.period) === Number(divInfo.period));
+      if (match) divSeries = rsiSeriesBySlot.get(match.slot) || null;
+      if (!divSeries) {
+        divSeries = lineSeries(rsiChart, divInfo.points, { color: '#f59e0b', lineWidth: 1 });
+        rsiLegend.push({ color: '#f59e0b', label: 'Divergence RSI · ' + tfLabel(tf) + ' · ' + divInfo.period });
+      }
+      if (!firstRsi) firstRsi = divSeries;
+      if (divInfo.markers && divInfo.markers.length) divSeries.setMarkers(divInfo.markers);
     }
     if (firstRsi) {
       firstRsi.createPriceLine({
@@ -588,9 +602,11 @@
       (params.use_prev_candle ? ' · Prev candle H/L filter on' : '') +
       (params.use_divergence ? ' · RSI divergence on (RSI ' + params.div_rsi_period + ', pivot ' + params.div_pivot_width + ')' : '');
 
-    $('chartNote').textContent = meta.chart_truncated
+    let chartNote = meta.chart_truncated
       ? 'Chart shows the latest ' + meta.chart_bars.toLocaleString('en-IN') + ' bars of ' + meta.bars_tested.toLocaleString('en-IN') + ' tested bars. Stats use the full range.'
       : 'Candles are ' + (meta.timeframe === '1D' ? 'daily' : tf) + ' bars. L/S mark entries, X marks exits.';
+    if (params.use_divergence) chartNote += ' Divergence entries mark Prev pivot, Div pivot and Confirm on both charts.';
+    $('chartNote').textContent = chartNote;
 
     renderStats(data);
     renderCharts(data, params);
