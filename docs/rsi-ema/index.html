@@ -204,6 +204,22 @@
       </section>
 
       <section class="control-group">
+        <h3>RSI divergence filter (optional)</h3>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="use_divergence"><span>Use RSI divergence</span></label>
+        </div>
+        <div class="row two">
+          <label>RSI period
+            <input type="number" id="div_rsi_period" step="1" min="2" max="100" value="14" disabled>
+          </label>
+          <label>Pivot width (bars)
+            <input type="number" id="div_pivot_width" step="1" min="1" max="50" value="5" disabled>
+          </label>
+        </div>
+        <p class="hint">Uses the backtest timeframe. Bullish divergence: price makes a lower low, RSI makes a higher low. Bearish divergence: price makes a higher high, RSI makes a lower high. Pivot width is the number of bars on each side. Entries use the confirmation bar close. Other enabled filters control the exit. If only divergence is on, an opposite divergence closes the trade.</p>
+      </section>
+
+      <section class="control-group">
         <h3>EMAs (up to 5, adjustable timeframes)</h3>
         <p class="hint">Long needs close above EMA 1 and the enabled EMAs in order (EMA 1 &gt; EMA 2 &gt; ...). Short is the reverse. Set each EMA on any timeframe.</p>
 
@@ -487,7 +503,7 @@
 
 <script src="../static/vendor/lightweight-charts.standalone.production.js"></script>
 <script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
-<script src="engine.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="engine.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

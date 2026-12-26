@@ -15,6 +15,7 @@
   const DEFAULTS = {
     timeframe: '5m', start: '2025-07-01', end: '2026-12-18',
     direction: 'both', exit_mode: 'signal', use_prev_candle: false,
+    use_divergence: false, div_rsi_period: 14, div_pivot_width: 5,
     rsi_use1: true, rsi_tf1: '1D', rsi_period1: 14, rsi_long1: 50, rsi_short1: 50,
     rsi_use2: true, rsi_tf2: '240m', rsi_period2: 14, rsi_long2: 50, rsi_short2: 50,
     rsi_use3: true, rsi_tf3: '30m', rsi_period3: 14, rsi_long3: 50, rsi_short3: 50,
@@ -361,6 +362,9 @@
     p.atr_trail_period = asInt(p.atr_trail_period, 'ATR trail period', 1, 200);
     p.atr_trail_mult = asNum(p.atr_trail_mult, 'ATR trail multiplier', 0.05, 50);
     p.use_prev_candle = asBool(p.use_prev_candle);
+    p.use_divergence = asBool(p.use_divergence);
+    p.div_rsi_period = asInt(p.div_rsi_period, 'Divergence RSI period', 2, 100);
+    p.div_pivot_width = asInt(p.div_pivot_width, 'Divergence pivot width', 1, 50);
     return p;
   }
 
@@ -386,6 +390,34 @@
     const date = d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
     if (daily) return date;
     return date + ' ' + pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes());
+  }
+
+  // Find confirmed RSI divergences on the trade timeframe.
+  // A pivot at bar i is confirmed only after `width` bars close on its right.
+  function divergenceSignals(bars, period, width) {
+    const n = bars.n;
+    const longSig = new Uint8Array(n);
+    const shortSig = new Uint8Array(n);
+    const r = wilderRSI(bars.close, period);
+    let prevLow = -1, prevHigh = -1;
+    for (let i = width; i + width < n; i++) {
+      if (!Number.isFinite(r[i])) continue;
+      let isHigh = true, isLow = true;
+      for (let j = -width; j <= width; j++) {
+        if (bars.high[i + j] > bars.high[i]) isHigh = false;
+        if (bars.low[i + j] < bars.low[i]) isLow = false;
+      }
+      const confirm = i + width;
+      if (isLow) {
+        if (prevLow >= 0 && bars.low[i] < bars.low[prevLow] && r[i] > r[prevLow]) longSig[confirm] = 1;
+        prevLow = i;
+      }
+      if (isHigh) {
+        if (prevHigh >= 0 && bars.high[i] > bars.high[prevHigh] && r[i] < r[prevHigh]) shortSig[confirm] = 1;
+        prevHigh = i;
+      }
+    }
+    return { long: longSig, short: shortSig };
   }
 
   // ------------------------------------------------------------ backtest run
@@ -420,6 +452,8 @@
       }
     }
     emaSlots.sort((a, b) => a.slot - b.slot);
+    const divergence = p.use_divergence
+      ? divergenceSignals(base, p.div_rsi_period, p.div_pivot_width) : null;
 
     const atrTrailFull = p.exit_mode === 'atr_trail'
       ? atrWilder(base.high, base.low, base.close, p.atr_trail_period) : null;
@@ -442,12 +476,13 @@
     const longOk = new Uint8Array(n);
     const shortOk = new Uint8Array(n);
     const usePrevCandle = !!p.use_prev_candle;
-    const hasFilters = rsiSlots.length > 0 || emaSlots.length > 0 || usePrevCandle;
+    const useDivergence = !!p.use_divergence;
+    const hasStateFilters = rsiSlots.length > 0 || emaSlots.length > 0 || usePrevCandle;
 
     for (let i = 0; i < n; i++) {
       let lb = allowLong;
       let sb = allowShort;
-      if (hasFilters) {
+      if (hasStateFilters) {
         for (const s of rsiSlots) {
           const v = s.vals[lo + i];
           if (!(Number.isFinite(v) && v > s.long)) lb = false;
@@ -472,7 +507,7 @@
             if (!(c[i] < l[i - 1])) sb = false;
           }
         }
-      } else {
+      } else if (!useDivergence) {
         lb = false; sb = false;
       }
       longOk[i] = lb ? 1 : 0;
@@ -609,17 +644,22 @@
 
       if (i === n - 1) break;
 
+      const gi = lo + i;
+      const bullDiv = useDivergence && divergence.long[gi] === 1;
+      const bearDiv = useDivergence && divergence.short[gi] === 1;
       if (pos !== 0) {
         if (pos === 1) {
-          if (shortOk[i] === 1) { pendingExit = true; pendingEntry = -1; }
-          else if (longOk[i] !== 1) { pendingExit = true; }
+          if (shortOk[i] === 1 && (!useDivergence || bearDiv)) { pendingExit = true; pendingEntry = -1; }
+          else if (longOk[i] !== 1 || (useDivergence && !hasStateFilters && bearDiv)) { pendingExit = true; }
         } else {
-          if (longOk[i] === 1) { pendingExit = true; pendingEntry = 1; }
-          else if (shortOk[i] !== 1) { pendingExit = true; }
+          if (longOk[i] === 1 && (!useDivergence || bullDiv)) { pendingExit = true; pendingEntry = 1; }
+          else if (shortOk[i] !== 1 || (useDivergence && !hasStateFilters && bullDiv)) { pendingExit = true; }
         }
       } else {
-        if (longOk[i] === 1) pendingEntry = 1;
-        else if (shortOk[i] === 1) pendingEntry = -1;
+        const canLong = longOk[i] === 1 && (!useDivergence || bullDiv);
+        const canShort = shortOk[i] === 1 && (!useDivergence || bearDiv);
+        if (canLong) pendingEntry = 1;
+        else if (canShort) pendingEntry = -1;
       }
     }
 
