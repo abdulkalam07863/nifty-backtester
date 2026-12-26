@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NIFTY 50 · RSI + EMA Backtester</title>
+  <link rel="stylesheet" href="../static/style.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">R</div>
+      <div>
+        <h1>RSI + EMA Backtester</h1>
+        <p>NIFTY 50 · 1-minute data · 2007–2026</p>
+      </div>
+    </div>
+
+    <form id="controls" autocomplete="off" novalidate>
+      <section class="control-group">
+        <h3>Data &amp; execution</h3>
+        <div class="row two">
+          <label>Timeframe
+            <select id="timeframe"></select>
+          </label>
+          <label>Direction
+            <select id="direction">
+              <option value="both">Long &amp; short</option>
+              <option value="long">Long only</option>
+              <option value="short">Short only</option>
+            </select>
+          </label>
+        </div>
+        <div class="row two">
+          <label>From
+            <input type="date" id="start" required>
+          </label>
+          <label>To
+            <input type="date" id="end" required>
+          </label>
+        </div>
+        <label>Exit rule
+          <select id="exit_mode">
+            <option value="signal">Signal exit</option>
+            <option value="atr_trail">ATR trailing</option>
+          </select>
+        </label>
+        <p class="hint">Signals use the bar close. Orders fill at the next bar open. Long: all enabled RSI filters are above their long levels, and enabled EMAs are stacked EMA 1 &gt; EMA 2 &gt; ... with close above EMA 1. Short is the reverse. Higher-timeframe values are used only after their candle closes.</p>
+      </section>
+
+      <section class="control-group">
+        <h3>RSI filters (all timeframes)</h3>
+        <p class="hint">Every enabled filter must agree. Choose any timeframe and period for each slot.</p>
+
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="rsi_use1" checked><span>RSI 1</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="rsi_tf1">
+                <option value="1D" selected>1D (Daily)</option>
+                <option value="240m">4H (240m)</option>
+                <option value="60m">60m</option>
+                <option value="30m">30m</option>
+                <option value="15m">15m</option>
+                <option value="10m">10m</option>
+                <option value="5m">5m</option>
+                <option value="3m">3m</option>
+                <option value="2m">2m</option>
+                <option value="1m">1m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="rsi_period1" step="1" min="2" max="100" value="14">
+            </label>
+            <label>Long if above
+              <input type="number" id="rsi_long1" step="any" min="0" max="100" value="50">
+            </label>
+            <label>Short if below
+              <input type="number" id="rsi_short1" step="any" min="0" max="100" value="50">
+            </label>
+          </div>
+        </div>
+
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="rsi_use2" checked><span>RSI 2</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="rsi_tf2">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m" selected>4H (240m)</option>
+                <option value="60m">60m</option>
+                <option value="30m">30m</option>
+                <option value="15m">15m</option>
+                <option value="10m">10m</option>
+                <option value="5m">5m</option>
+                <option value="3m">3m</option>
+                <option value="2m">2m</option>
+                <option value="1m">1m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="rsi_period2" step="1" min="2" max="100" value="14">
+            </label>
+            <label>Long if above
+              <input type="number" id="rsi_long2" step="any" min="0" max="100" value="50">
+            </label>
+            <label>Short if below
+              <input type="number" id="rsi_short2" step="any" min="0" max="100" value="50">
+            </label>
+          </div>
+        </div>
+
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="rsi_use3" checked><span>RSI 3</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="rsi_tf3">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H (240m)</option>
+                <option value="60m">60m</option>
+                <option value="30m" selected>30m</option>
+                <option value="15m">15m</option>
+                <option value="10m">10m</option>
+                <option value="5m">5m</option>
+                <option value="3m">3m</option>
+                <option value="2m">2m</option>
+                <option value="1m">1m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="rsi_period3" step="1" min="2" max="100" value="14">
+            </label>
+            <label>Long if above
+              <input type="number" id="rsi_long3" step="any" min="0" max="100" value="50">
+            </label>
+            <label>Short if below
+              <input type="number" id="rsi_short3" step="any" min="0" max="100" value="50">
+            </label>
+          </div>
+        </div>
+
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="rsi_use4" checked><span>RSI 4</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="rsi_tf4">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H (240m)</option>
+                <option value="60m">60m</option>
+                <option value="30m">30m</option>
+                <option value="15m" selected>15m</option>
+                <option value="10m">10m</option>
+                <option value="5m">5m</option>
+                <option value="3m">3m</option>
+                <option value="2m">2m</option>
+                <option value="1m">1m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="rsi_period4" step="1" min="2" max="100" value="14">
+            </label>
+            <label>Long if above
+              <input type="number" id="rsi_long4" step="any" min="0" max="100" value="50">
+            </label>
+            <label>Short if below
+              <input type="number" id="rsi_short4" step="any" min="0" max="100" value="50">
+            </label>
+          </div>
+        </div>
+
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="rsi_use5" checked><span>RSI 5</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="rsi_tf5">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H (240m)</option>
+                <option value="60m">60m</option>
+                <option value="30m">30m</option>
+                <option value="15m">15m</option>
+                <option value="10m">10m</option>
+                <option value="5m" selected>5m</option>
+                <option value="3m">3m</option>
+                <option value="2m">2m</option>
+                <option value="1m">1m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="rsi_period5" step="1" min="2" max="100" value="14">
+            </label>
+            <label>Long if above
+              <input type="number" id="rsi_long5" step="any" min="0" max="100" value="50">
+            </label>
+            <label>Short if below
+              <input type="number" id="rsi_short5" step="any" min="0" max="100" value="50">
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <section class="control-group">
+        <h3>EMAs (up to 5, adjustable timeframes)</h3>
+        <p class="hint">Long needs close above EMA 1 and the enabled EMAs in order (EMA 1 &gt; EMA 2 &gt; ...). Short is the reverse. Set each EMA on any timeframe.</p>
+
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="ema_use1" checked><span>EMA 1 (fastest)</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="ema_tf1">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H (240m)</option>
+                <option value="60m">60m</option>
+                <option value="30m">30m</option>
+                <option value="15m">15m</option>
+                <option value="10m">10m</option>
+                <option value="5m" selected>5m</option>
+                <option value="3m">3m</option>
+                <option value="2m">2m</option>
+                <option value="1m">1m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="ema_period1" step="1" min="1" max="500" value="10">
+            </label>
+          </div>
+        </div>
+
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="ema_use2" checked><span>EMA 2</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="ema_tf2">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H (240m)</option>
+                <option value="60m">60m</option>
+                <option value="30m">30m</option>
+                <option value="15m" selected>15m</option>
+                <option value="10m">10m</option>
+                <option value="5m">5m</option>
+                <option value="3m">3m</option>
+                <option value="2m">2m</option>
+                <option value="1m">1m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="ema_period2" step="1" min="1" max="500" value="20">
+            </label>
+          </div>
+        </div>
+
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="ema_use3" checked><span>EMA 3</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="ema_tf3">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H (240m)</option>
+                <option value="60m">60m</option>
+                <option value="30m" selected>30m</option>
+                <option value="15m">15m</option>
+                <option value="10m">10m</option>
+                <option value="5m">5m</option>
+                <option value="3m">3m</option>
+                <option value="2m">2m</option>
+                <option value="1m">1m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="ema_period3" step="1" min="1" max="500" value="50">
+            </label>
+          </div>
+        </div>
+
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="ema_use4" checked><span>EMA 4</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="ema_tf4">
+                <option value="1D">1D (Daily)</option>
+                <option value="240m">4H (240m)</option>
+                <option value="60m" selected>60m</option>
+                <option value="30m">30m</option>
+                <option value="15m">15m</option>
+                <option value="10m">10m</option>
+                <option value="5m">5m</option>
+                <option value="3m">3m</option>
+                <option value="2m">2m</option>
+                <option value="1m">1m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="ema_period4" step="1" min="1" max="500" value="100">
+            </label>
+          </div>
+        </div>
+
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="ema_use5"><span>EMA 5 (slowest, optional)</span></label>
+          <div class="row two">
+            <label>Timeframe
+              <select id="ema_tf5">
+                <option value="1D" selected>1D (Daily)</option>
+                <option value="240m">4H (240m)</option>
+                <option value="60m">60m</option>
+                <option value="30m">30m</option>
+                <option value="15m">15m</option>
+                <option value="10m">10m</option>
+                <option value="5m">5m</option>
+                <option value="3m">3m</option>
+                <option value="2m">2m</option>
+                <option value="1m">1m</option>
+              </select>
+            </label>
+            <label>Period
+              <input type="number" id="ema_period5" step="1" min="1" max="500" value="200">
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <section class="control-group">
+        <h3>Account</h3>
+        <div class="row two">
+          <label>Capital (₹)
+            <input type="number" id="capital" step="any" min="1" value="100000">
+          </label>
+          <label>Lots
+            <input type="number" id="qty" step="any" min="0.0001" value="1">
+          </label>
+        </div>
+        <div class="row two">
+          <label>Slippage (points / side)
+            <input type="number" id="slippage" step="any" min="0" value="0">
+          </label>
+        </div>
+      </section>
+
+      <section class="control-group">
+        <h3>Risk management</h3>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="use_sl"><span>Stop loss (points)</span></label>
+          <input type="number" id="sl_points" step="any" min="0.0001" value="50" disabled>
+        </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="use_target"><span>Target (points)</span></label>
+          <input type="number" id="target_points" step="any" min="0.0001" value="100" disabled>
+        </div>
+        <div class="row two">
+          <label>ATR trail period
+            <input type="number" id="atr_trail_period" step="1" min="1" max="200" value="14" disabled>
+          </label>
+          <label>ATR trail mult
+            <input type="number" id="atr_trail_mult" step="any" min="0.05" max="50" value="2" disabled>
+          </label>
+        </div>
+        <p class="hint">SL and target are in index points. ATR trail settings are used only when the exit rule is ATR trailing.</p>
+      </section>
+
+      <div class="actions sticky-actions">
+        <button type="submit" id="runBtn" class="btn primary">Run backtest</button>
+        <button type="button" id="resetBtn" class="btn ghost">Reset</button>
+      </div>
+    </form>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h2 id="pageTitle">RSI + EMA backtest dashboard</h2>
+        <p id="metaLine" class="muted">Loading data…</p>
+      </div>
+      <div class="topbar-right">
+        <span class="chip" id="dataChip">Data: loading</span>
+        <span class="chip accent" id="statusChip">Idle</span>
+      </div>
+    </header>
+
+    <div id="errorBox" class="banner error hidden" role="alert"></div>
+
+    <section id="statsGrid" class="stats-grid" aria-live="polite"></section>
+
+    <section class="card chart-card">
+      <div class="card-head">
+        <div>
+          <h2>Price &amp; EMAs</h2>
+          <p id="chartNote" class="muted small"></p>
+        </div>
+        <div class="legend" id="priceLegend"></div>
+      </div>
+      <div id="priceChart" class="chart price-chart"></div>
+    </section>
+
+    <div class="grid-2">
+      <section class="card">
+        <div class="card-head">
+          <h2>Equity curve</h2>
+          <p class="muted small">Mark-to-market at bar close</p>
+        </div>
+        <div id="equityChart" class="chart small-chart"></div>
+      </section>
+      <section class="card">
+        <div class="card-head">
+          <h2>RSI</h2>
+          <div class="legend" id="rsiLegend"></div>
+        </div>
+        <div id="rsiChart" class="chart small-chart"></div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>Trades</h2>
+          <p id="tradeCount" class="muted small"></p>
+        </div>
+        <button type="button" id="downloadTrades" class="btn ghost small-btn" disabled>Download CSV</button>
+      </div>
+      <div class="table-wrap">
+        <table id="tradesTable">
+          <thead>
+          <tr>
+            <th>#</th>
+            <th>Side</th>
+            <th>Signal time</th>
+            <th>Entry time</th>
+            <th class="num">Entry</th>
+            <th>Exit time</th>
+            <th class="num">Exit</th>
+            <th class="num">Points</th>
+            <th class="num">P&amp;L (₹)</th>
+            <th class="num">Max in favour</th>
+            <th class="num">Max against</th>
+            <th class="num">Bars</th>
+            <th>Exit reason</th>
+          </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>AI analysis (Gemini)</h2>
+          <p class="muted small">Paste your Gemini API key. The key stays in your browser.</p>
+        </div>
+      </div>
+      <div class="row two">
+        <label>Gemini API key
+          <input type="password" id="geminiKey" placeholder="AIza...">
+        </label>
+        <label>Model
+          <input type="text" id="geminiModel" value="gemini-flash-latest" placeholder="gemini-flash-latest">
+        </label>
+      </div>
+      <button type="button" id="aiAnalyzeBtn" class="btn small-btn">Analyze last backtest</button>
+      <pre id="aiOutput" class="muted small" style="white-space:pre-wrap;max-height:300px;overflow:auto"></pre>
+    </section>
+
+    <footer class="footer">
+      <span>Backtest uses NIFTY 50 spot 1-minute data (shared with the main app).</span>
+      <span>Runs fully in your browser · no server needed.</span>
+      <span>For research only. Not investment advice.</span>
+    </footer>
+  </main>
+</div>
+
+<script src="../static/vendor/lightweight-charts.standalone.production.js"></script>
+<script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
+<script src="engine.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
