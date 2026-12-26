@@ -415,7 +415,18 @@
           <h2>Trades</h2>
           <p id="tradeCount" class="muted small"></p>
         </div>
-        <button type="button" id="downloadTrades" class="btn ghost small-btn" disabled>Download CSV</button>
+        <div class="trade-tools">
+          <label>Sort trades
+            <select id="tradeSort">
+              <option value="newest">Newest first</option>
+              <option value="pnl_desc">P&amp;L: high to low</option>
+              <option value="pnl_asc">P&amp;L: low to high</option>
+              <option value="win_first">Winners first</option>
+              <option value="loss_first">Losers first</option>
+            </select>
+          </label>
+          <button type="button" id="downloadTrades" class="btn ghost small-btn" disabled>Download CSV</button>
+        </div>
       </div>
       <div class="table-wrap">
         <table id="tradesTable">
@@ -426,6 +437,8 @@
             <th>Signal time</th>
             <th>Entry time</th>
             <th class="num">Entry</th>
+            <th class="num">Prev candle H/L</th>
+            <th class="num">Next candle H/L</th>
             <th>Exit time</th>
             <th class="num">Exit</th>
             <th class="num">Points</th>
@@ -439,6 +452,7 @@
           <tbody></tbody>
         </table>
       </div>
+      <p class="muted small" style="margin-top:8px">Prev candle is the signal candle before entry. Next candle is the candle after entry. H/L means high / low.</p>
     </section>
 
     <section class="card">
@@ -470,7 +484,7 @@
 
 <script src="../static/vendor/lightweight-charts.standalone.production.js"></script>
 <script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
-<script src="engine.js?v=1"></script>
-<script src="app.js?v=1"></script>
+<script src="engine.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

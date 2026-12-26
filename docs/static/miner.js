@@ -115,13 +115,20 @@
     return (v === null || v === undefined || v === '') ? 0 : (Number(v) || 0);
   }
 
-  // Default order: highest win rate first. Other orders: highest return, highest PF.
+  // Default order: highest win rate first. Other orders: highest return, highest PF, highest P&L.
   function compareSaved(a, b, sortKey) {
     if (sortKey === 'pf') {
       const d = statPF(b) - statPF(a);
       if (d) return d;
       const w = statNum(b, 'win_rate') - statNum(a, 'win_rate');
       if (w) return w;
+    } else if (sortKey === 'pnl') {
+      const d = statNum(b, 'net_pnl') - statNum(a, 'net_pnl');
+      if (d) return d;
+      const w = statNum(b, 'win_rate') - statNum(a, 'win_rate');
+      if (w) return w;
+      const p = statPF(b) - statPF(a);
+      if (p) return p;
     } else if (sortKey === 'return') {
       const d = statNum(b, 'return_pct') - statNum(a, 'return_pct');
       if (d) return d;
@@ -143,7 +150,7 @@
   }
 
   function sortSavedInPlace(sortKey) {
-    const key = (sortKey === 'pf' || sortKey === 'return') ? sortKey : 'win_rate';
+    const key = (sortKey === 'pf' || sortKey === 'return' || sortKey === 'pnl') ? sortKey : 'win_rate';
     currentSort = key;
     if (saved.length) saved.sort((a, b) => compareSaved(a, b, key));
   }
@@ -913,6 +920,7 @@
     $('mineClearBtn').disabled = saved.length === 0;
     if ($('mineDownloadBtn')) $('mineDownloadBtn').disabled = saved.length === 0;
     if ($('mineSortWinRateBtn')) $('mineSortWinRateBtn').disabled = saved.length === 0;
+    if ($('mineSortPnlBtn')) $('mineSortPnlBtn').disabled = saved.length === 0;
     if ($('mineSortPFBtn')) $('mineSortPFBtn').disabled = saved.length === 0;
     if ($('mineSortReturnBtn')) $('mineSortReturnBtn').disabled = saved.length === 0;
     if ($('mineClearFilterBtn')) $('mineClearFilterBtn').disabled = winRateThreshold === 0;
@@ -1009,6 +1017,14 @@
   const sortByHighestWinRate = sortMinedByWinRate;
   const sortSavedByWinRate = sortMinedByWinRate;
 
+  // Sort the saved mined strategies by highest net P&L.
+  function sortMinedByPnl() { return applySavedSort('pnl'); }
+  const sortByPnl = sortMinedByPnl;
+  const sortByHighestPnl = sortMinedByPnl;
+  const sortSavedByPnl = sortMinedByPnl;
+  const sortMinedByHighestPnl = sortMinedByPnl;
+  const sortMinedStrategiesByPnl = sortMinedByPnl;
+
   // Sort the saved mined strategies by highest return %.
   function sortMinedByReturn() { return applySavedSort('return'); }
   const sortByReturn = sortMinedByReturn;
@@ -1043,6 +1059,9 @@
     const key = String(sortBy || '').toLowerCase();
     if (key === 'win_rate' || key === 'winrate' || key === 'win' || key === 'highest_winrate' || key === 'highest_win_rate') {
       return sortMinedByWinRate();
+    }
+    if (key === 'pnl' || key === 'net_pnl' || key === 'p&l' || key === 'profit' || key === 'highest_pnl' || key === 'highest_net_pnl') {
+      return sortMinedByPnl();
     }
     if (key === 'return' || key === 'return_pct' || key === 'return%' || key === 'highest_return' || key === 'highest_return_pct') {
       return sortMinedByReturn();
@@ -1551,6 +1570,7 @@
     $('mineStopBtn').addEventListener('click', () => { stopRequested = true; setMineStatus('Stopping after the current run…'); });
     if ($('mineDownloadBtn')) $('mineDownloadBtn').addEventListener('click', downloadSavedCsv);
     if ($('mineSortWinRateBtn')) $('mineSortWinRateBtn').addEventListener('click', () => { sortMinedByWinRate(); setMineStatus('Sorted mined strategies by highest win rate.'); });
+    if ($('mineSortPnlBtn')) $('mineSortPnlBtn').addEventListener('click', () => { sortMinedByPnl(); setMineStatus('Sorted mined strategies by highest net P&L.'); });
     if ($('mineSortPFBtn')) $('mineSortPFBtn').addEventListener('click', () => { sortMinedByPF(); setMineStatus('Sorted mined strategies by highest profit factor.'); });
     if ($('mineSortReturnBtn')) $('mineSortReturnBtn').addEventListener('click', () => { sortMinedByReturn(); setMineStatus('Sorted mined strategies by highest return.'); });
     if ($('mineFilterWinRateBtn')) $('mineFilterWinRateBtn').addEventListener('click', () => {
@@ -1595,6 +1615,12 @@
     sortMinedByHighestWinRate: sortMinedByWinRate,
     sortSavedByWinRate: sortMinedByWinRate,
     sortByHighestWinRate: sortMinedByWinRate,
+    sortByPnl: sortByPnl,
+    sortMinedByPnl: sortMinedByPnl,
+    sortMinedStrategiesByPnl: sortMinedByPnl,
+    sortMinedByHighestPnl: sortMinedByPnl,
+    sortSavedByPnl: sortMinedByPnl,
+    sortByHighestPnl: sortMinedByPnl,
     sortByPF: sortByPF,
     sortMinedByPF: sortMinedByPF,
     sortMinedStrategiesByPF: sortMinedByPF,
@@ -1630,6 +1656,12 @@
     window.NiftyApp.sortMinedByHighestWinRate = sortByWinRate;
     window.NiftyApp.sortSavedByWinRate = sortMinedByWinRate;
     window.NiftyApp.sortByHighestWinRate = sortMinedByWinRate;
+    window.NiftyApp.sortByPnl = sortByPnl;
+    window.NiftyApp.sortMinedByPnl = sortMinedByPnl;
+    window.NiftyApp.sortMinedStrategiesByPnl = sortMinedByPnl;
+    window.NiftyApp.sortMinedByHighestPnl = sortByPnl;
+    window.NiftyApp.sortSavedByPnl = sortMinedByPnl;
+    window.NiftyApp.sortByHighestPnl = sortMinedByPnl;
     window.NiftyApp.sortByPF = sortByPF;
     window.NiftyApp.sortMinedByPF = sortMinedByPF;
     window.NiftyApp.sortMinedStrategiesByPF = sortMinedByPF;

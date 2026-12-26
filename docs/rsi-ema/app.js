@@ -5,6 +5,7 @@
   const $ = (id) => document.getElementById(id);
   let config = null;
   let lastResult = null;
+  let tradeSort = 'newest';
   let currentCharts = [];
   let currentObservers = [];
 
@@ -62,6 +63,10 @@
   function fmtPlain(v, digits = 2, suffix = '') {
     if (v === null || v === undefined || Number.isNaN(Number(v))) return '—';
     return Number(v).toLocaleString('en-IN', { minimumFractionDigits: digits, maximumFractionDigits: digits }) + suffix;
+  }
+  function fmtHL(hi, lo) {
+    if (hi === null || hi === undefined || lo === null || lo === undefined) return '—';
+    return fmtPlain(hi, 2) + ' / ' + fmtPlain(lo, 2);
   }
   function cls(v, invert = false) {
     if (v === null || v === undefined) return 'neutral';
@@ -365,33 +370,64 @@
     return reason || 'Exit';
   }
 
+  const TRADE_SORT_LABELS = {
+    newest: 'newest first',
+    pnl_desc: 'sorted by P&L high to low',
+    pnl_asc: 'sorted by P&L low to high',
+    win_first: 'winners first',
+    loss_first: 'losers first',
+  };
+
+  function sortedTrades(trades) {
+    const list = (trades || []).map((t, idx) => ({ t: t, n: idx + 1 }));
+    const pnl = (x) => Number(x.t.pnl_amount) || 0;
+    const newest = (a, b) => b.n - a.n;
+    if (tradeSort === 'pnl_desc') {
+      list.sort((a, b) => (pnl(b) - pnl(a)) || newest(a, b));
+    } else if (tradeSort === 'pnl_asc') {
+      list.sort((a, b) => (pnl(a) - pnl(b)) || newest(a, b));
+    } else if (tradeSort === 'win_first') {
+      const group = (x) => pnl(x) > 0 ? 0 : (pnl(x) < 0 ? 2 : 1);
+      list.sort((a, b) => (group(a) - group(b)) || (pnl(b) - pnl(a)) || newest(a, b));
+    } else if (tradeSort === 'loss_first') {
+      const group = (x) => pnl(x) < 0 ? 0 : (pnl(x) > 0 ? 2 : 1);
+      list.sort((a, b) => (group(a) - group(b)) || (pnl(a) - pnl(b)) || newest(a, b));
+    } else {
+      list.sort(newest);
+    }
+    return list;
+  }
+
   function renderTrades(data) {
     const tbody = $('tradesTable').querySelector('tbody');
     tbody.innerHTML = '';
     const trades = data.trades || [];
-    const total = trades.length;
+    const sorted = sortedTrades(trades);
+    const total = sorted.length;
     const MAX_ROWS = 1000;
-    const startIdx = Math.max(0, total - MAX_ROWS);
+    const shown = sorted.slice(0, MAX_ROWS);
+    const sortLabel = TRADE_SORT_LABELS[tradeSort] || 'newest first';
     $('tradeCount').textContent = total
-      ? total + ' closed trades' + (total > MAX_ROWS ? ' · showing latest ' + MAX_ROWS : '') + ' · newest first'
+      ? total + ' closed trades' + (total > MAX_ROWS ? ' · showing ' + MAX_ROWS : '') + ' · ' + sortLabel
       : 'No trades for these settings';
     $('downloadTrades').disabled = total === 0;
 
     if (!total) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
-      td.colSpan = 13; td.className = 'empty';
+      td.colSpan = 15; td.className = 'empty';
       td.textContent = 'No trades were triggered. Try a wider date range or change the RSI and EMA settings.';
       tr.appendChild(td); tbody.appendChild(tr);
       return;
     }
 
     const frag = document.createDocumentFragment();
-    for (let k = total - 1; k >= startIdx; k--) {
-      const t = trades[k];
+    for (const item of shown) {
+      const t = item.t;
       const tr = document.createElement('tr');
       const cells = [
-        String(k + 1), null, t.signal_time || '—', t.entry_time, fmtPlain(t.entry_price, 2),
+        String(item.n), null, t.signal_time || '—', t.entry_time, fmtPlain(t.entry_price, 2),
+        fmtHL(t.prev_candle_high, t.prev_candle_low), fmtHL(t.next_candle_high, t.next_candle_low),
         t.exit_time, fmtPlain(t.exit_price, 2), fmtNum(t.pnl_points, 2), fmtMoney(t.pnl_amount),
         t.max_fav_points === undefined ? '—' : fmtNum(t.max_fav_points, 2),
         t.max_adv_points === undefined ? '—' : fmtNum(t.max_adv_points, 2),
@@ -404,10 +440,10 @@
           badge.className = 'badge ' + t.side;
           badge.textContent = t.side;
           td.appendChild(badge);
-        } else if (idx === 7 || idx === 8) {
+        } else if (idx === 9 || idx === 10) {
           td.className = 'num ' + cls(t.pnl_amount);
           td.textContent = val;
-        } else if (idx === 4 || idx === 6 || idx === 9 || idx === 10 || idx === 11) {
+        } else if (idx === 4 || idx === 5 || idx === 6 || idx === 8 || idx === 11 || idx === 12 || idx === 13) {
           td.className = 'num';
           td.textContent = val;
         } else {
@@ -422,12 +458,17 @@
 
   function downloadCsv() {
     if (!lastResult || !lastResult.trades || !lastResult.trades.length) return;
-    const trades = lastResult.trades;
-    const headers = ['#', 'side', 'signal_time', 'entry_time', 'entry_price', 'exit_time', 'exit_price', 'pnl_points', 'pnl_amount', 'max_fav_points', 'max_adv_points', 'lot_size', 'bars_held', 'exit_reason'];
+    const trades = sortedTrades(lastResult.trades);
+    const headers = ['#', 'side', 'signal_time', 'entry_time', 'entry_price', 'prev_candle_high', 'prev_candle_low', 'next_candle_high', 'next_candle_low', 'exit_time', 'exit_price', 'pnl_points', 'pnl_amount', 'max_fav_points', 'max_adv_points', 'lot_size', 'bars_held', 'exit_reason'];
     const rows = [headers.join(',')];
-    trades.forEach((t, i) => {
+    trades.forEach((item) => {
+      const t = item.t;
       rows.push([
-        i + 1, t.side, '"' + (t.signal_time || '') + '"', '"' + t.entry_time + '"', t.entry_price,
+        item.n, t.side, '"' + (t.signal_time || '') + '"', '"' + t.entry_time + '"', t.entry_price,
+        t.prev_candle_high === null || t.prev_candle_high === undefined ? '' : t.prev_candle_high,
+        t.prev_candle_low === null || t.prev_candle_low === undefined ? '' : t.prev_candle_low,
+        t.next_candle_high === null || t.next_candle_high === undefined ? '' : t.next_candle_high,
+        t.next_candle_low === null || t.next_candle_low === undefined ? '' : t.next_candle_low,
         '"' + t.exit_time + '"', t.exit_price, t.pnl_points, t.pnl_amount,
         t.max_fav_points === undefined ? '' : t.max_fav_points,
         t.max_adv_points === undefined ? '' : t.max_adv_points,
@@ -576,6 +617,13 @@
     $('controls').addEventListener('submit', runBacktest);
     $('resetBtn').addEventListener('click', () => { applyDefaults(); hideError(); runBacktest(); });
     $('downloadTrades').addEventListener('click', downloadCsv);
+    const sortSel = $('tradeSort');
+    if (sortSel) {
+      sortSel.addEventListener('change', () => {
+        tradeSort = sortSel.value || 'newest';
+        if (lastResult) renderTrades(lastResult);
+      });
+    }
     const aiBtn = $('aiAnalyzeBtn');
     if (aiBtn) aiBtn.addEventListener('click', runAiAnalysis);
     const keyEl = $('geminiKey');

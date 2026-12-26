@@ -502,6 +502,10 @@
         pnl_amount: round2(pnlAmt),
         max_fav_points: round2(maxFav),
         max_adv_points: round2(maxAdv),
+        prev_candle_high: entryIdx > 0 ? round2(h[entryIdx - 1]) : null,
+        prev_candle_low: entryIdx > 0 ? round2(l[entryIdx - 1]) : null,
+        next_candle_high: entryIdx + 1 < n ? round2(h[entryIdx + 1]) : null,
+        next_candle_low: entryIdx + 1 < n ? round2(l[entryIdx + 1]) : null,
         lot_size: lotSize,
         bars_held: exitIdx - entryIdx,
         exit_reason: reason,
@@ -719,6 +723,8 @@
       exit_time: t.exit_time, exit_price: t.exit_price,
       pnl_points: t.pnl_points, pnl_amount: t.pnl_amount,
       max_fav_points: t.max_fav_points, max_adv_points: t.max_adv_points,
+      prev_candle_high: t.prev_candle_high, prev_candle_low: t.prev_candle_low,
+      next_candle_high: t.next_candle_high, next_candle_low: t.next_candle_low,
       lot_size: t.lot_size, bars_held: t.bars_held, exit_reason: t.exit_reason,
     }));
 

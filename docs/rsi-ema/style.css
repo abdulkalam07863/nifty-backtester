@@ -18,6 +18,28 @@
   justify-content: flex-end;
 }
 
+.trade-tools {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.trade-tools label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.trade-tools select {
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
 @media (max-width: 700px) {
   .chart-card .legend { max-width: 100%; justify-content: flex-start; }
 }
