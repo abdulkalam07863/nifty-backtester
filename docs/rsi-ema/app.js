@@ -127,6 +127,17 @@
     updateDisabledInputs();
   }
 
+  function applyParams(p) {
+    if (!p) return;
+    for (const key of FIELD_IDS) {
+      const el = $(key);
+      if (!el || p[key] === undefined) continue;
+      if (BOOLS.has(key)) el.checked = !!p[key];
+      else el.value = p[key];
+    }
+    updateDisabledInputs();
+  }
+
   function updateDisabledInputs() {
     for (let i = 1; i <= 5; i++) {
       const rOn = !!($('rsi_use' + i) && $('rsi_use' + i).checked);
@@ -641,6 +652,11 @@
       return;
     }
 
+    window.NiftyRsiEmaApp = {
+      applyParams: applyParams,
+      getParams: collectParams,
+      run: function () { return runBacktest(); },
+    };
     $('controls').addEventListener('submit', runBacktest);
     $('resetBtn').addEventListener('click', () => { applyDefaults(); hideError(); runBacktest(); });
     $('downloadTrades').addEventListener('click', downloadCsv);

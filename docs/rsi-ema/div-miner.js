@@ -1,0 +1,669 @@
+/* RSI divergence auto-refining miner for the RSI + EMA app.
+ * It is separate from the backtest form and results. It runs cycles over the
+ * checked timeframes: random search, scan losing trades of saved sets, set stop
+ * and target from those losses, then refine every parameter. It keeps running
+ * until the user presses Stop. Saved sets stay in localStorage.
+ */
+(function () {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const STORE_KEY = 'niftyDivMiner.v1';
+  const ALL_TFS = ['1m', '2m', '3m', '5m', '10m', '15m', '30m', '60m', '1D'];
+  const RF_MIN = 1.1;
+  const MAX_PER_TF = 8;
+  const MAX_FAILED_PER_TF = 8;
+  const RANDOM_WHEN_EMPTY = 20;
+  const RANDOM_TOPUP = 8;
+  const CHILDREN_PER_ENTRY = 4;
+  const FAILED_PER_TF = 3;
+  const CHILDREN_PER_FAILED = 3;
+  const PAUSE_MS = 60;
+
+  const DOMAINS = {
+    rsiPeriod: [5, 7, 9, 14, 21, 28],
+    pivotWidth: [2, 3, 4, 5, 7, 9, 12],
+    dir: ['both', 'long', 'short'],
+    exitMode: ['signal', 'atr_trail'],
+    prevCandle: [false, true],
+    sl: [0, 20, 35, 50, 80, 120, 180, 260],
+    tgt: [0, 30, 50, 80, 120, 180, 260, 400],
+    atrMult: [1.5, 2, 2.5, 3, 4],
+    atrPeriod: [7, 10, 14, 21],
+  };
+  const GENOME_KEYS = ['rsiPeriod', 'pivotWidth', 'dir', 'exitMode', 'prevCandle',
+    'sl', 'tgt', 'atrMult', 'atrPeriod'];
+
+  let saved = [];
+  let running = false;
+  let stopRequested = false;
+  let cycle = 0;
+  let cycleRuns = 0;
+  let totalRuns = 0;
+  let failedByTf = new Map();
+  let renderPending = false;
+
+  // ------------------------------------------------------------ helpers
+  function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+  function yieldUi() { return sleep(0); }
+  function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+  function tfLabel(tf) { return tf === '1D' ? '1D (Daily)' : tf; }
+  function fmtNum(v, d) {
+    if (v === null || v === undefined || Number.isNaN(Number(v))) return '—';
+    const n = Number(v);
+    const s = n > 0 ? '+' : (n < 0 ? '−' : '');
+    return s + Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d });
+  }
+  function fmtPlain(v, d) {
+    if (v === null || v === undefined || Number.isNaN(Number(v))) return '—';
+    return Number(v).toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d });
+  }
+  function fmtMoney(v) {
+    if (v === null || v === undefined || Number.isNaN(Number(v))) return '—';
+    const n = Number(v);
+    const s = n > 0 ? '+' : (n < 0 ? '−' : '');
+    return s + '₹' + Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+  }
+  function signCls(v) { return Number(v) > 0 ? 'pos' : (Number(v) < 0 ? 'neg' : 'neutral'); }
+
+  // ------------------------------------------------------------ storage
+  function loadSaved() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      saved = Array.isArray(arr) ? arr : [];
+    } catch (e) { saved = []; }
+  }
+  function persist() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(saved)); } catch (e) { /* ignore */ }
+  }
+
+  // ------------------------------------------------------------ genome
+  function defaultGenome() {
+    return {
+      rsiPeriod: 14, pivotWidth: 5, dir: 'both', exitMode: 'signal',
+      prevCandle: false, sl: 0, tgt: 0, atrMult: 2, atrPeriod: 14,
+    };
+  }
+  function canon(g) {
+    const o = Object.assign(defaultGenome(), g || {});
+    o.rsiPeriod = DOMAINS.rsiPeriod.includes(Number(o.rsiPeriod)) ? Number(o.rsiPeriod) : 14;
+    o.pivotWidth = DOMAINS.pivotWidth.includes(Number(o.pivotWidth)) ? Number(o.pivotWidth) : 5;
+    if (!DOMAINS.dir.includes(o.dir)) o.dir = 'both';
+    if (!DOMAINS.exitMode.includes(o.exitMode)) o.exitMode = 'signal';
+    o.prevCandle = !!o.prevCandle;
+    o.sl = Number(o.sl) > 0 ? Math.round(Number(o.sl)) : 0;
+    o.tgt = Number(o.tgt) > 0 ? Math.round(Number(o.tgt)) : 0;
+    o.atrMult = Number(o.atrMult) > 0 ? Number(o.atrMult) : 2;
+    o.atrPeriod = Number(o.atrPeriod) >= 1 ? Math.round(Number(o.atrPeriod)) : 14;
+    if (o.exitMode !== 'atr_trail') { o.atrMult = 2; o.atrPeriod = 14; }
+    return o;
+  }
+  function sigOf(g) { return GENOME_KEYS.map((k) => String(g[k])).join('|'); }
+
+  function randomGenome() {
+    const g = defaultGenome();
+    for (const k of GENOME_KEYS) g[k] = pick(DOMAINS[k]);
+    return canon(g);
+  }
+  function mutate(g) {
+    const out = Object.assign({}, canon(g));
+    const n = Math.random() < 0.75 ? 1 : 2;
+    for (let i = 0; i < n; i++) {
+      const k = pick(GENOME_KEYS);
+      const dom = DOMAINS[k];
+      let v = pick(dom);
+      if (dom.length > 1 && v === out[k]) v = dom[(dom.indexOf(v) + 1) % dom.length];
+      out[k] = v;
+    }
+    return canon(out);
+  }
+
+  function genomeToParams(g, base, tf) {
+    const c = canon(g);
+    const p = Object.assign({}, base);
+    p.timeframe = tf;
+    p.direction = c.dir;
+    p.exit_mode = c.exitMode;
+    p.use_prev_candle = c.prevCandle;
+    p.use_divergence = true;
+    p.div_rsi_period = c.rsiPeriod;
+    p.div_pivot_width = c.pivotWidth;
+    for (let i = 1; i <= 5; i++) {
+      p['rsi_use' + i] = false;
+      p['ema_use' + i] = false;
+    }
+    p.use_sl = c.sl > 0;
+    p.sl_points = c.sl > 0 ? c.sl : (Number(base.sl_points) > 0 ? Number(base.sl_points) : 50);
+    p.use_target = c.tgt > 0;
+    p.target_points = c.tgt > 0 ? c.tgt : (Number(base.target_points) > 0 ? Number(base.target_points) : 100);
+    p.atr_trail_period = c.atrPeriod;
+    p.atr_trail_mult = c.atrMult;
+    return p;
+  }
+
+  function summarize(g, tf) {
+    const c = canon(g);
+    const bits = [
+      tfLabel(tf), 'Divergence RSI ' + c.rsiPeriod, 'pivot ' + c.pivotWidth,
+      c.dir === 'both' ? 'long & short' : c.dir,
+      c.exitMode === 'atr_trail' ? 'ATR trail ' + c.atrPeriod + '×' + c.atrMult : 'opposite divergence exit',
+    ];
+    if (c.prevCandle) bits.push('prev candle H/L');
+    if (c.sl > 0) bits.push('SL ' + c.sl);
+    if (c.tgt > 0) bits.push('target ' + c.tgt);
+    return bits.join(' · ');
+  }
+
+  function scoreOf(s) {
+    return (Number(s.return_pct) * Math.sqrt(Number(s.trades) || 0)) /
+      (1 + Math.abs(Number(s.max_drawdown_pct) || 0) / 50);
+  }
+  function qualifies(s, minTrades) {
+    if (!s || !(Number(s.trades) >= minTrades)) return false;
+    if (!(Number(s.net_pnl) > 0)) return false;
+    if (s.profit_factor === null || s.profit_factor === undefined) return false;
+    return Number(s.profit_factor) >= RF_MIN;
+  }
+  function pickStats(s) {
+    return {
+      net_pnl: s.net_pnl, total_points: s.total_points, return_pct: s.return_pct,
+      cagr_pct: s.cagr_pct, max_drawdown_pct: s.max_drawdown_pct, trades: s.trades,
+      win_rate: s.win_rate, profit_factor: s.profit_factor, avg_trade: s.avg_trade,
+      wins: s.wins, losses: s.losses, buy_hold_pct: s.buy_hold_pct,
+    };
+  }
+  function scoreOfEntry(e) { return Number(e && e.score) || 0; }
+
+  // Scan the losing trades of one run. Stop and target come from the losses and wins.
+  function deriveRisk(trades) {
+    let lossSum = 0, lossN = 0, winSum = 0, winN = 0;
+    for (const t of trades || []) {
+      const pts = Number(t.pnl_points) || 0;
+      if (pts < 0) { lossSum += -pts; lossN++; }
+      else if (pts > 0) { winSum += pts; winN++; }
+    }
+    const avgLoss = lossN ? lossSum / lossN : 0;
+    const avgWin = winN ? winSum / winN : 0;
+    return {
+      losses: lossN,
+      avgLoss: avgLoss,
+      avgWin: avgWin,
+      derivedSl: avgLoss > 0 ? Math.max(10, Math.round(avgLoss / 5) * 5) : null,
+      derivedTgt: avgWin > 0 ? Math.max(10, Math.round(avgWin / 5) * 5) : null,
+    };
+  }
+
+  function refineInfo(parentSummary, oldStats, oldParams, newStats, newParams) {
+    const op = oldParams || {};
+    const np = newParams || {};
+    return {
+      parentSummary: parentSummary || '',
+      oldSl: op.use_sl ? op.sl_points : null,
+      newSl: np.use_sl ? np.sl_points : null,
+      oldTgt: op.use_target ? op.target_points : null,
+      newTgt: np.use_target ? np.target_points : null,
+      oldLosses: Number(oldStats && oldStats.losses) || 0,
+      newLosses: Number(newStats && newStats.losses) || 0,
+      oldWinRate: Number(oldStats && oldStats.win_rate) || 0,
+      newWinRate: Number(newStats && newStats.win_rate) || 0,
+    };
+  }
+
+  // ------------------------------------------------------------ saved sets
+  function pruneTf(tf) {
+    const mine = saved.filter((e) => e.tf === tf)
+      .sort((a, b) => scoreOfEntry(b) - scoreOfEntry(a));
+    if (mine.length <= MAX_PER_TF) return;
+    const keep = new Set(mine.slice(0, MAX_PER_TF).map((e) => e.id));
+    saved = saved.filter((e) => e.tf !== tf || keep.has(e.id));
+  }
+
+  function addToSaved(cand, base) {
+    const id = cand.tf + '|' + sigOf(cand.genome) + '@' + base.start + '..' + base.end;
+    const entry = {
+      id: id, ts: Date.now(), tf: cand.tf, score: cand.score,
+      genome: cand.genome, params: cand.params,
+      summary: summarize(cand.genome, cand.tf),
+      stats: pickStats(cand.stats),
+    };
+    if (cand.refine) entry.refine = cand.refine;
+    const idx = saved.findIndex((x) => x.id === id);
+    if (idx >= 0) {
+      if (cand.score <= scoreOfEntry(saved[idx])) return false;
+      saved[idx] = entry;
+    } else {
+      saved.push(entry);
+    }
+    pruneTf(cand.tf);
+    persist();
+    scheduleRender();
+    return true;
+  }
+
+  function bestForTf(tf) {
+    const list = saved.filter((e) => e.tf === tf);
+    if (!list.length) return null;
+    return list.sort((a, b) => scoreOfEntry(b) - scoreOfEntry(a))[0];
+  }
+
+  function noteFailed(tf, cand) {
+    const risk = deriveRisk(cand.trades || []);
+    const list = failedByTf.get(tf) || [];
+    const sig = sigOf(cand.genome);
+    if (list.some((f) => f.sig === sig)) return;
+    list.push({
+      sig: sig, genome: cand.genome, stats: pickStats(cand.stats),
+      score: Number(cand.score) || 0, risk: risk,
+    });
+    list.sort((a, b) => b.score - a.score);
+    if (list.length > MAX_FAILED_PER_TF) list.length = MAX_FAILED_PER_TF;
+    failedByTf.set(tf, list);
+  }
+
+  // ------------------------------------------------------------ evaluation
+  async function runParent(genome, ctx) {
+    cycleRuns++; totalRuns++;
+    try {
+      const r = await window.NiftyRsiEmaEngine.run(genomeToParams(genome, ctx.base, ctx.tf));
+      if (r && r.stats) return { stats: r.stats, trades: r.trades || [], params: r.meta && r.meta.params };
+    } catch (e) { /* skip failed runs */ }
+    return null;
+  }
+
+  async function evaluate(genome, ctx, seen, opts) {
+    opts = opts || {};
+    const g = canon(genome);
+    const sig = ctx.tf + '|' + sigOf(g);
+    if (seen) {
+      if (seen.has(sig)) return null;
+      seen.add(sig);
+    }
+    cycleRuns++; totalRuns++;
+    let res;
+    try {
+      res = await window.NiftyRsiEmaEngine.run(genomeToParams(g, ctx.base, ctx.tf));
+    } catch (e) {
+      return null;
+    }
+    const s = res.stats;
+    const q = qualifies(s, ctx.minTrades);
+    const cand = {
+      tf: ctx.tf, genome: g, params: res.meta.params, stats: s,
+      trades: res.trades || [], score: scoreOf(s), qualifies: q,
+    };
+    if (q && opts.save !== false) addToSaved(cand, ctx.base);
+    return cand;
+  }
+
+  // Scan the losing trades of a parent, then try refined children.
+  async function refineEntry(parentGenome, parentSummary, parentStats, parentParams, ctx, seen, children, acceptAny) {
+    const pr = await runParent(parentGenome, ctx);
+    if (!pr) return 0;
+    const risk = deriveRisk(pr.trades);
+    if (!risk.losses) return 0; // no failed trades, nothing to refine from
+    let curG = canon(parentGenome);
+    let curStats = pr.stats;
+    let curParams = pr.params || genomeToParams(curG, ctx.base, ctx.tf);
+    let improved = 0;
+    for (let k = 0; k < children && !stopRequested; k++) {
+      let cg = mutate(curG);
+      // Use the loss-based stop and target. The last child always turns both on.
+      if (k === children - 1) {
+        if (risk.derivedSl) cg.sl = risk.derivedSl;
+        if (risk.derivedTgt) cg.tgt = risk.derivedTgt;
+      } else {
+        if (cg.sl > 0 && risk.derivedSl) cg.sl = risk.derivedSl;
+        if (cg.tgt > 0 && risk.derivedTgt) cg.tgt = risk.derivedTgt;
+      }
+      cg = canon(cg);
+      const c = await evaluate(cg, ctx, seen, { save: false });
+      if (c) {
+        if (!c.qualifies) {
+          noteFailed(ctx.tf, c);
+        } else {
+          const better = acceptAny ||
+            (Number(c.stats.losses) < Number(curStats.losses) ||
+             Number(c.stats.win_rate) > Number(curStats.win_rate));
+          if (better) {
+            c.refine = refineInfo(parentSummary, curStats, curParams, c.stats, c.params);
+            addToSaved(c, ctx.base);
+            improved++;
+            curG = c.genome; curStats = c.stats; curParams = c.params;
+          }
+        }
+      }
+      if (k % 2 === 1) await yieldUi();
+    }
+    return improved;
+  }
+
+  // ------------------------------------------------------------ cycles
+  function setStatus(text) {
+    const el = $('divMineStatus');
+    if (el) el.textContent = text || '';
+  }
+
+  function updateProgress(tf, phase) {
+    const best = bestForTf(tf);
+    const bestTxt = best
+      ? 'best ' + fmtNum(best.stats.return_pct, 1) + '% · ' + best.stats.trades + ' trades · win ' +
+        fmtPlain(best.stats.win_rate, 1) + '% · PF ' +
+        (best.stats.profit_factor === null ? '—' : fmtPlain(best.stats.profit_factor, 2))
+      : 'no saved set yet';
+    setStatus('Cycle ' + cycle + ' · ' + tf + ' · ' + phase + ' · ' + cycleRuns +
+      ' runs this cycle · ' + bestTxt + ' · ' + saved.length + ' saved');
+  }
+
+  function summaryLine() {
+    const parts = ALL_TFS.map((tf) => {
+      const b = bestForTf(tf);
+      return b ? tf + ' ' + fmtNum(b.stats.return_pct, 1) + '% / ' + b.stats.trades + ' trades' : null;
+    }).filter(Boolean);
+    return 'Cycle ' + cycle + ' done · ' + totalRuns + ' total runs · ' + saved.length + ' saved' +
+      (parts.length ? ' · best: ' + parts.join(', ') : '');
+  }
+
+  async function runCycle(ctx, tfs) {
+    cycle++;
+    cycleRuns = 0;
+    const seen = new Set();
+    for (const tf of tfs) {
+      if (stopRequested) break;
+      const tfCtx = Object.assign({}, ctx, { tf: tf });
+      setStatus('Cycle ' + cycle + ' · ' + tf + ' · searching…');
+      await yieldUi();
+
+      const tfSaved = () => saved.filter((e) => e.tf === tf)
+        .sort((a, b) => scoreOfEntry(b) - scoreOfEntry(a));
+      const have = tfSaved().length;
+      const nRand = have === 0 ? RANDOM_WHEN_EMPTY : (have < 2 ? RANDOM_TOPUP : 0);
+      for (let i = 0; i < nRand && !stopRequested; i++) {
+        const c = await evaluate(randomGenome(), tfCtx, seen, { save: true });
+        if (c && !c.qualifies) noteFailed(tf, c);
+        if (i % 3 === 2) { updateProgress(tf, 'random search'); await yieldUi(); }
+      }
+
+      // Scan losing trades of saved sets, then refine them.
+      const entries = tfSaved().slice(0, MAX_PER_TF);
+      for (let ei = 0; ei < entries.length && !stopRequested; ei++) {
+        const e = entries[ei];
+        updateProgress(tf, 'scanning losses of saved set ' + (ei + 1) + '/' + entries.length);
+        await refineEntry(e.genome, e.summary, e.stats, e.params, tfCtx, seen, CHILDREN_PER_ENTRY, false);
+        await yieldUi();
+      }
+
+      // Scan failed sets (not yet profitable), then refine them too.
+      const failed = (failedByTf.get(tf) || []).slice(0, FAILED_PER_TF);
+      for (let fi = 0; fi < failed.length && !stopRequested; fi++) {
+        const f = failed[fi];
+        updateProgress(tf, 'refining failed set ' + (fi + 1) + '/' + failed.length);
+        const parentParams = genomeToParams(f.genome, ctx.base, tf);
+        await refineEntry(f.genome, summarize(f.genome, tf) + ' (failed)', f.stats, parentParams,
+          tfCtx, seen, CHILDREN_PER_FAILED, true);
+        await yieldUi();
+      }
+    }
+    renderSaved();
+    setStatus(summaryLine());
+  }
+
+  function selectedTfs() {
+    const out = [];
+    const box = $('divMinerTfs');
+    if (!box) return ALL_TFS.slice();
+    box.querySelectorAll('input[type="checkbox"]').forEach((el) => {
+      if (el.checked && el.dataset.divTf) out.push(el.dataset.divTf);
+    });
+    return ALL_TFS.filter((tf) => out.includes(tf));
+  }
+
+  async function runLoop() {
+    if (running) return;
+    if (!window.NiftyRsiEmaEngine || !window.NiftyRsiEmaApp) {
+      setStatus('App is still loading. Try again in a second.');
+      return;
+    }
+    const tfs = selectedTfs();
+    if (!tfs.length) { setStatus('Check at least one timeframe.'); return; }
+    const base = Object.assign({}, window.NiftyRsiEmaApp.getParams());
+    if (!base.start || !base.end || base.start > base.end) {
+      setStatus('Set valid From and To dates first.');
+      return;
+    }
+    if (!(Number(base.capital) > 0) || !(Number(base.qty) > 0)) {
+      setStatus('Set a positive capital and lots first.');
+      return;
+    }
+    const minTrades = Math.max(1, Math.round(Number($('divMineMinTrades') && $('divMineMinTrades').value) || 15));
+    const ctx = { base: base, minTrades: minTrades, tf: tfs[0] };
+    running = true;
+    stopRequested = false;
+    $('divMineStartBtn').disabled = true;
+    $('divMineStopBtn').disabled = false;
+    try {
+      while (!stopRequested) {
+        await runCycle(ctx, tfs);
+        if (stopRequested) break;
+        setStatus(summaryLine() + ' · next cycle starts…');
+        await sleep(PAUSE_MS);
+      }
+    } catch (err) {
+      setStatus('Miner error: ' + (err && err.message ? err.message : String(err)));
+    } finally {
+      running = false;
+      $('divMineStartBtn').disabled = false;
+      $('divMineStopBtn').disabled = true;
+    }
+    setStatus('Stopped after cycle ' + cycle + ' · ' + totalRuns + ' total runs · ' + saved.length + ' saved.');
+  }
+
+  function start() { return runLoop(); }
+  function stop() {
+    if (!running) return;
+    stopRequested = true;
+    setStatus('Stopping after the current run…');
+  }
+
+  // ------------------------------------------------------------ render
+  function sortSaved() {
+    saved.sort((a, b) => {
+      const ta = ALL_TFS.indexOf(a.tf);
+      const tb = ALL_TFS.indexOf(b.tf);
+      if (ta !== tb) return ta - tb;
+      return scoreOfEntry(b) - scoreOfEntry(a);
+    });
+  }
+
+  function refineNote(e) {
+    const r = e && e.refine;
+    if (!r) return '';
+    const pair = (a, b, fmt) => {
+      const show = (v) => (v === null || v === undefined || v === '' || Number.isNaN(Number(v))) ? '—' : fmt(v);
+      return show(a) + ' → ' + show(b);
+    };
+    return 'SL ' + pair(r.oldSl, r.newSl, (v) => fmtPlain(v, 0)) +
+      ' · Target ' + pair(r.oldTgt, r.newTgt, (v) => fmtPlain(v, 0)) + '\n' +
+      'Losses ' + pair(r.oldLosses, r.newLosses, (v) => String(Math.round(Number(v) || 0))) +
+      ' · Win ' + pair(r.oldWinRate, r.newWinRate, (v) => fmtPlain(v, 1) + '%');
+  }
+
+  function scheduleRender() {
+    if (renderPending) return;
+    renderPending = true;
+    setTimeout(() => { renderPending = false; renderSaved(); }, 0);
+  }
+
+  function renderSaved() {
+    sortSaved();
+    const tbody = $('divMineTable') && $('divMineTable').querySelector('tbody');
+    if (!tbody) return;
+    tbody.innerHTML = '';
+    if ($('divMineClearBtn')) $('divMineClearBtn').disabled = saved.length === 0;
+    if ($('divMineDownloadBtn')) $('divMineDownloadBtn').disabled = saved.length === 0;
+
+    const tfParts = ALL_TFS.map((tf) => {
+      const b = bestForTf(tf);
+      return b ? tf + ': ' + fmtNum(b.stats.return_pct, 1) + '% / ' + b.stats.trades + ' trades' : null;
+    }).filter(Boolean);
+    $('divMineSummary').textContent = saved.length
+      ? saved.length + ' saved set' + (saved.length > 1 ? 's' : '') + ' across ' +
+        new Set(saved.map((e) => e.tf)).size + ' timeframe(s)' +
+        (tfParts.length ? ' · best per timeframe: ' + tfParts.join(' · ') : '')
+      : 'No mined divergence sets yet. Press Start auto refine to begin.';
+
+    if (!saved.length) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 10; td.className = 'empty';
+      td.textContent = 'Mined RSI divergence sets that pass min trades, net P&L > 0 and PF ≥ ' +
+        RF_MIN + ' appear here, grouped by timeframe.';
+      tr.appendChild(td); tbody.appendChild(tr);
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    saved.forEach((e, idx) => {
+      const tr = document.createElement('tr');
+      const cells = [String(idx + 1), tfLabel(e.tf), e.summary];
+      cells.forEach((val, ci) => {
+        const td = document.createElement('td');
+        td.textContent = val;
+        if (ci === 2) td.style.whiteSpace = 'normal';
+        tr.appendChild(td);
+      });
+      const refCell = document.createElement('td');
+      refCell.style.whiteSpace = 'pre-line';
+      if (e.refine) {
+        refCell.textContent = (e.refine.parentSummary ? 'From: ' + e.refine.parentSummary + '\n' : '') + refineNote(e);
+        refCell.title = 'Refined from: ' + (e.refine.parentSummary || 'saved set');
+      } else {
+        refCell.textContent = '—';
+      }
+      tr.appendChild(refCell);
+      const statCells = [
+        String(e.stats.trades),
+        fmtPlain(e.stats.win_rate, 1) + '%',
+        e.stats.profit_factor === null ? '—' : fmtPlain(e.stats.profit_factor, 2),
+        fmtNum(e.stats.return_pct, 1) + '%',
+        fmtMoney(e.stats.net_pnl),
+      ];
+      statCells.forEach((val, ci) => {
+        const td = document.createElement('td');
+        td.textContent = val;
+        td.className = 'num' + ((ci === 3 || ci === 4) ? ' ' + signCls(e.stats.return_pct) : '');
+        tr.appendChild(td);
+      });
+      const act = document.createElement('td');
+      const useBtn = document.createElement('button');
+      useBtn.type = 'button'; useBtn.className = 'btn ghost small-btn'; useBtn.textContent = 'Use';
+      useBtn.title = 'Load these parameters into the backtest form and run it';
+      useBtn.addEventListener('click', () => useSaved(e));
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button'; delBtn.className = 'btn ghost small-btn'; delBtn.textContent = '×';
+      delBtn.title = 'Remove this set';
+      delBtn.addEventListener('click', () => {
+        saved = saved.filter((x) => x.id !== e.id);
+        persist(); renderSaved();
+      });
+      act.appendChild(useBtn); act.appendChild(delBtn);
+      tr.appendChild(act);
+      frag.appendChild(tr);
+    });
+    tbody.appendChild(frag);
+  }
+
+  async function useSaved(e) {
+    if (!window.NiftyRsiEmaApp || !window.NiftyRsiEmaApp.applyParams) {
+      setStatus('Backtest app is not ready.');
+      return;
+    }
+    window.NiftyRsiEmaApp.applyParams(e.params);
+    setStatus('Loaded ' + e.tf + ' divergence set into the backtest form. Running backtest…');
+    try { await window.NiftyRsiEmaApp.run(); } catch (err) { /* app shows the error */ }
+    setStatus('Backtest ran with set: ' + e.summary);
+  }
+
+  // ------------------------------------------------------------ CSV
+  function csvCell(v) {
+    if (v === null || v === undefined) return '';
+    const s = String(v);
+    return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }
+  function savedCsv() {
+    if (!saved.length) return '';
+    const headers = ['rank', 'timeframe', 'summary', 'trades', 'win_rate_pct', 'profit_factor',
+      'return_pct', 'net_pnl', 'cagr_pct', 'max_drawdown_pct', 'avg_trade', 'refined_from',
+      'old_sl', 'new_sl', 'old_target', 'new_target', 'old_losses', 'new_losses',
+      'old_win_rate', 'new_win_rate', 'saved_at', 'params'];
+    const rows = [headers.map(csvCell).join(',')];
+    sortedList().forEach((e, i) => {
+      const s = e.stats || {};
+      const r = e.refine || null;
+      rows.push([
+        i + 1, e.tf, e.summary, s.trades, s.win_rate, s.profit_factor, s.return_pct, s.net_pnl,
+        s.cagr_pct, s.max_drawdown_pct, s.avg_trade,
+        r ? (r.parentSummary || '') : '',
+        r ? r.oldSl : '', r ? r.newSl : '', r ? r.oldTgt : '', r ? r.newTgt : '',
+        r ? r.oldLosses : '', r ? r.newLosses : '', r ? r.oldWinRate : '', r ? r.newWinRate : '',
+        e.ts ? new Date(e.ts).toISOString() : '', JSON.stringify(e.genome || {}),
+      ].map(csvCell).join(','));
+    });
+    return rows.join('\r\n') + '\r\n';
+  }
+  function sortedList() {
+    sortSaved();
+    return saved.slice();
+  }
+  function downloadCsv() {
+    const csv = savedCsv();
+    if (!csv) return;
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'nifty_divergence_mined_' + new Date().toISOString().slice(0, 10) + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  // ------------------------------------------------------------ init
+  function init() {
+    if (!$('divMineStartBtn')) return;
+    loadSaved();
+    renderSaved();
+    $('divMineStartBtn').addEventListener('click', runLoop);
+    $('divMineStopBtn').addEventListener('click', stop);
+    if ($('divMineDownloadBtn')) $('divMineDownloadBtn').addEventListener('click', downloadCsv);
+    if ($('divMineClearBtn')) {
+      $('divMineClearBtn').addEventListener('click', () => {
+        if (!saved.length) return;
+        if (typeof window.confirm === 'function' &&
+            !window.confirm('Remove all ' + saved.length + ' saved divergence sets?')) return;
+        saved = [];
+        persist();
+        renderSaved();
+      });
+    }
+  }
+
+  window.NiftyDivMiner = {
+    start: start,
+    stop: stop,
+    isRunning: () => running,
+    loadSaved: loadSaved,
+    getSaved: () => sortedList(),
+    clear: () => { saved = []; failedByTf = new Map(); persist(); renderSaved(); },
+    downloadCsv: downloadCsv,
+    _internals: {
+      randomGenome: randomGenome, mutate: mutate, canon: canon, sigOf: sigOf,
+      genomeToParams: genomeToParams, summarize: summarize, qualify: qualifies,
+      scoreOf: scoreOf, deriveRisk: deriveRisk, runCycle: runCycle, ALL_TFS: ALL_TFS,
+    },
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();

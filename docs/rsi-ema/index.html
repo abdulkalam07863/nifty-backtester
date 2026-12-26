@@ -377,6 +377,30 @@
         <p class="hint">SL and target are in index points. ATR trail settings are used only when the exit rule is ATR trailing.</p>
       </section>
 
+      <section class="control-group" id="divMinerSection">
+        <h3>RSI divergence miner (separate)</h3>
+        <p class="hint">Mines only RSI divergence, one timeframe at a time, with its own saved list. Start it and it runs cycles until you press Stop. Each cycle searches random sets, scans losing trades of saved sets, sets stop and target from those losses, then refines every parameter on all checked timeframes. It uses the From, To and account fields above when you press Start.</p>
+        <div class="div-tf-grid" id="divMinerTfs">
+          <label class="toggle"><input type="checkbox" data-div-tf="1m" checked><span>1m</span></label>
+          <label class="toggle"><input type="checkbox" data-div-tf="2m" checked><span>2m</span></label>
+          <label class="toggle"><input type="checkbox" data-div-tf="3m" checked><span>3m</span></label>
+          <label class="toggle"><input type="checkbox" data-div-tf="5m" checked><span>5m</span></label>
+          <label class="toggle"><input type="checkbox" data-div-tf="10m" checked><span>10m</span></label>
+          <label class="toggle"><input type="checkbox" data-div-tf="15m" checked><span>15m</span></label>
+          <label class="toggle"><input type="checkbox" data-div-tf="30m" checked><span>30m</span></label>
+          <label class="toggle"><input type="checkbox" data-div-tf="60m" checked><span>60m</span></label>
+          <label class="toggle"><input type="checkbox" data-div-tf="1D" checked><span>1D</span></label>
+        </div>
+        <label>Min trades to keep a set
+          <input type="number" id="divMineMinTrades" step="1" min="1" max="500" value="15">
+        </label>
+        <div class="actions">
+          <button type="button" id="divMineStartBtn" class="btn primary">Start auto refine</button>
+          <button type="button" id="divMineStopBtn" class="btn ghost" disabled>Stop</button>
+        </div>
+        <p id="divMineStatus" class="hint" aria-live="polite"></p>
+      </section>
+
       <div class="actions sticky-actions">
         <button type="submit" id="runBtn" class="btn primary">Run backtest</button>
         <button type="button" id="resetBtn" class="btn ghost">Reset</button>
@@ -474,6 +498,39 @@
       <p class="muted small" style="margin-top:8px">Prev candle is the signal candle before entry. Next candle is the candle after entry. H/L means high / low.</p>
     </section>
 
+    <section class="card" id="divMinerCard">
+      <div class="card-head">
+        <div>
+          <h2>RSI divergence mined sets</h2>
+          <p id="divMineSummary" class="muted small">No mined divergence sets yet.</p>
+        </div>
+        <div class="actions" style="margin-top:0">
+          <button type="button" id="divMineDownloadBtn" class="btn ghost small-btn" disabled>Download CSV</button>
+          <button type="button" id="divMineClearBtn" class="btn ghost small-btn" disabled>Clear saved</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="divMineTable">
+          <thead>
+          <tr>
+            <th>#</th>
+            <th>Timeframe</th>
+            <th>Parameters</th>
+            <th>Refinement (old → new)</th>
+            <th class="num">Trades</th>
+            <th class="num">Win %</th>
+            <th class="num">PF</th>
+            <th class="num">Return</th>
+            <th class="num">Net P&amp;L</th>
+            <th>Action</th>
+          </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="muted small" style="margin-top:8px">Each timeframe keeps its own best sets. Refinement notes show the changes made after scanning losing trades.</p>
+    </section>
+
     <section class="card">
       <div class="card-head">
         <div>
@@ -504,6 +561,7 @@
 <script src="../static/vendor/lightweight-charts.standalone.production.js"></script>
 <script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
 <script src="engine.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
+<script src="div-miner.js?v=1"></script>
 </body>
 </html>
