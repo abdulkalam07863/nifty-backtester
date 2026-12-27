@@ -69,12 +69,43 @@
   function signCls(v) { return Number(v) > 0 ? 'pos' : (Number(v) < 0 ? 'neg' : 'neutral'); }
 
   // ------------------------------------------------------------ storage
+  function resultKeyOfStats(s) {
+    if (!s) return '';
+    const v = (x) => (x === null || x === undefined ? 'x' : String(x));
+    return [v(s.trades), v(s.net_pnl), v(s.total_points), v(s.win_rate),
+      v(s.profit_factor), v(s.return_pct), v(s.max_drawdown_pct), v(s.avg_trade)].join('|');
+  }
+  function resultSigOf(e) {
+    return (e && e.resultSig) || resultKeyOfStats(e && e.stats);
+  }
+  function isRuined(s) {
+    if (!s) return false;
+    return Number(s.max_drawdown_pct) <= -100 || !(Number(s.final_equity) > 0);
+  }
+  // Remove sets that wiped the account and copies with the same trade result.
+  function cleanSaved() {
+    const list = saved.slice().sort((a, b) => scoreOfEntry(b) - scoreOfEntry(a));
+    const seen = new Set();
+    const keep = [];
+    for (const e of list) {
+      if (!e || !e.tf || !e.stats || isRuined(e.stats)) continue;
+      const key = e.tf + '::' + resultSigOf(e);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      keep.push(e);
+    }
+    if (keep.length !== saved.length) {
+      saved = keep;
+      persist();
+    }
+  }
   function loadSaved() {
     try {
       const raw = localStorage.getItem(STORE_KEY);
       const arr = raw ? JSON.parse(raw) : [];
       saved = Array.isArray(arr) ? arr : [];
     } catch (e) { saved = []; }
+    cleanSaved();
   }
   function persist() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(saved)); } catch (e) { /* ignore */ }
@@ -165,6 +196,7 @@
     if (!s || !(Number(s.trades) >= minTrades)) return false;
     if (!(Number(s.net_pnl) > 0)) return false;
     if (s.profit_factor === null || s.profit_factor === undefined) return false;
+    if (isRuined(s)) return false;
     return Number(s.profit_factor) >= RF_MIN;
   }
   function pickStats(s) {
@@ -223,11 +255,18 @@
 
   function addToSaved(cand, base) {
     const id = cand.tf + '|' + sigOf(cand.genome) + '@' + base.start + '..' + base.end;
+    const resultSig = resultKeyOfStats(cand.stats);
+    // A different genome can give exactly the same trades. Keep only one copy.
+    const dupIdx = saved.findIndex((x) => x.id !== id && x.tf === cand.tf && resultSigOf(x) === resultSig);
+    if (dupIdx >= 0) {
+      if (cand.score <= scoreOfEntry(saved[dupIdx])) return false;
+      saved.splice(dupIdx, 1);
+    }
     const entry = {
       id: id, ts: Date.now(), tf: cand.tf, score: cand.score,
       genome: cand.genome, params: cand.params,
       summary: summarize(cand.genome, cand.tf),
-      stats: pickStats(cand.stats),
+      stats: pickStats(cand.stats), resultSig: resultSig,
     };
     if (cand.refine) entry.refine = cand.refine;
     const idx = saved.findIndex((x) => x.id === id);
@@ -299,6 +338,7 @@
   }
 
   // Scan the losing trades of a parent, then try refined children.
+  // Accept a child only when its score (return, drawdown, trades) is better.
   async function refineEntry(parentGenome, parentSummary, parentStats, parentParams, ctx, seen, children, acceptAny) {
     const pr = await runParent(parentGenome, ctx);
     if (!pr) return 0;
@@ -307,6 +347,7 @@
     let curG = canon(parentGenome);
     let curStats = pr.stats;
     let curParams = pr.params || genomeToParams(curG, ctx.base, ctx.tf);
+    let curScore = scoreOf(curStats);
     let improved = 0;
     for (let k = 0; k < children && !stopRequested; k++) {
       let cg = mutate(curG);
@@ -324,14 +365,14 @@
         if (!c.qualifies) {
           noteFailed(ctx.tf, c);
         } else {
-          const better = acceptAny ||
-            (Number(c.stats.losses) < Number(curStats.losses) ||
-             Number(c.stats.win_rate) > Number(curStats.win_rate));
+          const curQualifies = qualifies(curStats, ctx.minTrades);
+          const better = !curQualifies || c.score > curScore * 1.001;
           if (better) {
-            c.refine = refineInfo(parentSummary, curStats, curParams, c.stats, c.params);
+            const fromSummary = summarize(curG, ctx.tf);
+            c.refine = refineInfo(fromSummary, curStats, curParams, c.stats, c.params);
             addToSaved(c, ctx.base);
             improved++;
-            curG = c.genome; curStats = c.stats; curParams = c.params;
+            curG = c.genome; curStats = c.stats; curParams = c.params; curScore = c.score;
           }
         }
       }
@@ -704,6 +745,8 @@
       randomGenome: randomGenome, mutate: mutate, canon: canon, sigOf: sigOf,
       genomeToParams: genomeToParams, summarize: summarize, qualify: qualifies,
       scoreOf: scoreOf, deriveRisk: deriveRisk, runCycle: runCycle, ALL_TFS: ALL_TFS,
+      resultKeyOfStats: resultKeyOfStats, resultSigOf: resultSigOf, addToSaved: addToSaved,
+      cleanSaved: cleanSaved,
     },
   };
 
