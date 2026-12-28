@@ -481,6 +481,13 @@
       getParams: collectParams,
       run: function () { return runBacktest(); },
     };
+    const entryModeSel = $('entry_mode');
+    if (entryModeSel) {
+      entryModeSel.addEventListener('change', () => {
+        const brkRow = $('breakoutRow');
+        if (brkRow) brkRow.classList.toggle('hidden', entryModeSel.value !== 'candle_breakout');
+      });
+    }
     $('controls').addEventListener('submit', runBacktest);
     $('resetBtn').addEventListener('click', () => { applyDefaults(); hideError(); runBacktest(); });
     $('downloadTrades').addEventListener('click', downloadCsv);

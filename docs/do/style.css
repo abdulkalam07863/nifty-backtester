@@ -1,4 +1,8 @@
 /* Small additions for the Day Open (DO) app. Shared base styles come from ../static/style.css. */
+.hidden {
+  display: none !important;
+}
+
 .sticky-actions {
   position: sticky;
   bottom: 0;
