@@ -11,13 +11,14 @@
   const STORE_KEY = 'niftyDivMiner.v1';
   const ALL_TFS = ['1m', '2m', '3m', '5m', '10m', '15m', '30m', '60m', '1D'];
   const RF_MIN = 1.1;
-  const MAX_PER_TF = 8;
-  const MAX_FAILED_PER_TF = 8;
+  const MAX_PER_TF = 5;
+  const MAX_FAILED_PER_TF = 5;
+  const MAX_TOTAL = 5;
   const RANDOM_WHEN_EMPTY = 20;
   const RANDOM_TOPUP = 8;
-  const CHILDREN_PER_ENTRY = 4;
+  const CHILDREN_PER_ENTRY = 8;
   const FAILED_PER_TF = 3;
-  const CHILDREN_PER_FAILED = 3;
+  const CHILDREN_PER_FAILED = 6;
   const PAUSE_MS = 60;
 
   const DOMAINS = {
@@ -93,6 +94,10 @@
       if (seen.has(key)) continue;
       seen.add(key);
       keep.push(e);
+    }
+    if (keep.length > MAX_TOTAL) {
+      keep.sort((a, b) => scoreOfEntry(b) - scoreOfEntry(a));
+      keep.length = MAX_TOTAL;
     }
     if (keep.length !== saved.length) {
       saved = keep;
@@ -286,6 +291,12 @@
     saved = saved.filter((e) => e.tf !== tf || keep.has(e.id));
   }
 
+  function pruneGlobal() {
+    if (saved.length <= MAX_TOTAL) return;
+    saved.sort((a, b) => scoreOfEntry(b) - scoreOfEntry(a));
+    saved = saved.slice(0, MAX_TOTAL);
+  }
+
   function addToSaved(cand, base) {
     const id = cand.tf + '|' + sigOf(cand.genome) + '@' + base.start + '..' + base.end;
     const resultSig = resultKeyOfStats(cand.stats);
@@ -310,6 +321,7 @@
       saved.push(entry);
     }
     pruneTf(cand.tf);
+    pruneGlobal();
     persist();
     scheduleRender();
     return true;
@@ -665,6 +677,10 @@
         tr.appendChild(td);
       });
       const act = document.createElement('td');
+      const refineBtn = document.createElement('button');
+      refineBtn.type = 'button'; refineBtn.className = 'btn ghost small-btn'; refineBtn.textContent = 'Refine';
+      refineBtn.title = 'Refine this set by scanning its failed trades';
+      refineBtn.addEventListener('click', () => { refineOne(e); });
       const useBtn = document.createElement('button');
       useBtn.type = 'button'; useBtn.className = 'btn ghost small-btn'; useBtn.textContent = 'Use';
       useBtn.title = 'Load these parameters into the backtest form and run it';
@@ -676,11 +692,108 @@
         saved = saved.filter((x) => x.id !== e.id);
         persist(); renderSaved();
       });
-      act.appendChild(useBtn); act.appendChild(delBtn);
+      act.appendChild(refineBtn); act.appendChild(useBtn); act.appendChild(delBtn);
       tr.appendChild(act);
       frag.appendChild(tr);
     });
     tbody.appendChild(frag);
+  }
+
+  async function refineOne(entry) {
+    if (running) { setStatus('Stop the miner first, then refine a set.'); return; }
+    if (!window.NiftyRsiEmaEngine || !window.NiftyRsiEmaApp) {
+      setStatus('Backtest app is not ready.');
+      return;
+    }
+    const ctxBase = buildCtx();
+    if (!ctxBase) {
+      setStatus('Set valid From and To dates and positive capital and lots first.');
+      return;
+    }
+    const ctx = Object.assign({}, ctxBase, { tf: entry.tf });
+    const seen = new Set();
+    setStatus('Refining ' + tfLabel(entry.tf) + ' set from every angle and side…');
+    try {
+      const improved = await refineEntry(entry.genome, entry.summary, entry.stats, entry.params,
+        ctx, seen, CHILDREN_PER_FAILED, true);
+      setStatus('Refined ' + tfLabel(entry.tf) + ': ' + improved + ' improved set(s) saved.');
+    } catch (err) {
+      setStatus('Refine error: ' + (err && err.message ? err.message : String(err)));
+    }
+    renderSaved();
+  }
+
+  function buildCtx() {
+    const app = window.NiftyRsiEmaApp;
+    if (!app) return null;
+    const base = Object.assign({}, app.getParams());
+    if (!base.start || !base.end || base.start > base.end) return null;
+    if (!(Number(base.capital) > 0) || !(Number(base.qty) > 0)) return null;
+    const minTrades = Math.max(1, Math.round(Number($('divMineMinTrades') && $('divMineMinTrades').value) || 15));
+    return { base: base, minTrades: minTrades };
+  }
+
+  function paramsToGenome(p) {
+    return canon({
+      rsiPeriod: Number(p.div_rsi_period) || 14,
+      pivotWidth: Number(p.div_pivot_width) || 5,
+      dir: p.direction || 'both',
+      exitMode: p.exit_mode || 'signal',
+      prevCandle: !!p.use_prev_candle,
+      sl: Number(p.div_sl_points) || 0,
+      tgt: Number(p.div_target_points) || 0,
+      atrMult: Number(p.atr_trail_mult) || 2,
+      atrPeriod: Number(p.atr_trail_period) || 14,
+    });
+  }
+
+  async function seedFromCurrent() {
+    if (running) { setStatus('Stop the miner first, then put a strategy in.'); return false; }
+    if (!window.NiftyRsiEmaEngine || !window.NiftyRsiEmaApp) {
+      setStatus('Backtest app is not ready.');
+      return;
+    }
+    const base = Object.assign({}, window.NiftyRsiEmaApp.getParams());
+    if (!base.start || !base.end || base.start > base.end) {
+      setStatus('Set valid From and To dates first.');
+      return;
+    }
+    if (!(Number(base.capital) > 0) || !(Number(base.qty) > 0)) {
+      setStatus('Set a positive capital and lots first.');
+      return;
+    }
+    if (!base.use_divergence) {
+      setStatus('Turn on "Use RSI divergence" in the backtest form first (miner works on divergence strategies).');
+      return false;
+    }
+    const tf = base.timeframe;
+    const genome = paramsToGenome(base);
+    const minTrades = Math.max(1, Math.round(Number($('divMineMinTrades') && $('divMineMinTrades').value) || 15));
+    setStatus('Adding current ' + tfLabel(tf) + ' strategy to miner…');
+    try {
+      const r = await window.NiftyRsiEmaEngine.run(genomeToParams(genome, base, tf));
+      if (!r || !r.stats) { setStatus('Backtest failed for this strategy.'); return false; }
+      const cand = {
+        tf: tf, genome: genome, params: r.meta && r.meta.params, stats: r.stats,
+        trades: r.trades || [], score: scoreOf(r.stats), qualifies: qualifies(r.stats, minTrades),
+      };
+      addToSaved(cand, base);
+      const savedEntry = saved.find((x) => x.tf === tf && sigOf(x.genome) === sigOf(genome));
+      if (savedEntry) await refineOne(savedEntry);
+      else setStatus('Added current ' + tfLabel(tf) + ' strategy to miner. Press Start auto refine to refine it from every angle and side.');
+      return true;
+    } catch (err) {
+      setStatus('Seed error: ' + (err && err.message ? err.message : String(err)));
+      return false;
+    }
+    renderSaved();
+    return false;
+  }
+
+  async function autoRefineCurrent() {
+    const ok = await seedFromCurrent();
+    if (!ok) return;
+    if (!running) runLoop();
   }
 
   async function useSaved(e) {
@@ -756,6 +869,8 @@
     renderSaved();
     $('divMineStartBtn').addEventListener('click', runLoop);
     $('divMineStopBtn').addEventListener('click', stop);
+    if ($('divMineSeedBtn')) $('divMineSeedBtn').addEventListener('click', seedFromCurrent);
+    if ($('divAutoRefineBtn')) $('divAutoRefineBtn').addEventListener('click', autoRefineCurrent);
     updateSortIndicators();
     document.querySelectorAll('#divMineTable thead th.sortable').forEach((th) => {
       th.addEventListener('click', () => {
@@ -787,6 +902,9 @@
     getSaved: () => sortedList(),
     clear: () => { saved = []; failedByTf = new Map(); persist(); renderSaved(); },
     downloadCsv: downloadCsv,
+    refineOne: refineOne,
+    seedFromCurrent: seedFromCurrent,
+    autoRefineCurrent: autoRefineCurrent,
     _internals: {
       randomGenome: randomGenome, mutate: mutate, canon: canon, sigOf: sigOf,
       genomeToParams: genomeToParams, summarize: summarize, qualify: qualifies,

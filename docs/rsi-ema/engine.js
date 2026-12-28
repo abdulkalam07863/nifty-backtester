@@ -16,21 +16,22 @@
     timeframe: '5m', start: '2025-07-01', end: '2026-12-18',
     direction: 'both', exit_mode: 'signal', use_prev_candle: false,
     use_divergence: false, div_rsi_period: 14, div_pivot_width: 5,
-    rsi_use1: true, rsi_tf1: '1D', rsi_period1: 14, rsi_long1: 50, rsi_short1: 50,
-    rsi_use2: true, rsi_tf2: '240m', rsi_period2: 14, rsi_long2: 50, rsi_short2: 50,
-    rsi_use3: true, rsi_tf3: '30m', rsi_period3: 14, rsi_long3: 50, rsi_short3: 50,
-    rsi_use4: true, rsi_tf4: '15m', rsi_period4: 14, rsi_long4: 50, rsi_short4: 50,
-    rsi_use5: true, rsi_tf5: '5m', rsi_period5: 14, rsi_long5: 50, rsi_short5: 50,
-    ema_use1: true, ema_tf1: '5m', ema_period1: 10,
-    ema_use2: true, ema_tf2: '15m', ema_period2: 20,
-    ema_use3: true, ema_tf3: '30m', ema_period3: 50,
-    ema_use4: true, ema_tf4: '60m', ema_period4: 100,
+    rsi_use1: false, rsi_tf1: '1D', rsi_period1: 14, rsi_long1: 50, rsi_short1: 50,
+    rsi_use2: false, rsi_tf2: '240m', rsi_period2: 14, rsi_long2: 50, rsi_short2: 50,
+    rsi_use3: false, rsi_tf3: '30m', rsi_period3: 14, rsi_long3: 50, rsi_short3: 50,
+    rsi_use4: false, rsi_tf4: '15m', rsi_period4: 14, rsi_long4: 50, rsi_short4: 50,
+    rsi_use5: false, rsi_tf5: '5m', rsi_period5: 14, rsi_long5: 50, rsi_short5: 50,
+    ema_use1: false, ema_tf1: '5m', ema_period1: 10,
+    ema_use2: false, ema_tf2: '15m', ema_period2: 20,
+    ema_use3: false, ema_tf3: '30m', ema_period3: 50,
+    ema_use4: false, ema_tf4: '60m', ema_period4: 100,
     ema_use5: false, ema_tf5: '1D', ema_period5: 200,
     capital: 100000, qty: 1, slippage: 0,
     use_sl: false, sl_points: 50,
     use_target: false, target_points: 100,
     div_sl_points: 0, div_target_points: 0,
     atr_trail_period: 14, atr_trail_mult: 2,
+    no_overnight_carry: false,
   };
 
   const tfCache = new Map();
@@ -366,6 +367,7 @@
     p.atr_trail_mult = asNum(p.atr_trail_mult, 'ATR trail multiplier', 0.05, 50);
     p.use_prev_candle = asBool(p.use_prev_candle);
     p.use_divergence = asBool(p.use_divergence);
+    p.no_overnight_carry = asBool(p.no_overnight_carry);
     p.div_rsi_period = asInt(p.div_rsi_period, 'Divergence RSI period', 2, 100);
     p.div_pivot_width = asInt(p.div_pivot_width, 'Divergence pivot width', 1, 50);
     return p;
@@ -495,6 +497,7 @@
     const shortOk = new Uint8Array(n);
     const usePrevCandle = !!p.use_prev_candle;
     const useDivergence = !!p.use_divergence;
+    const noOvernight = !!p.no_overnight_carry;
     const hasStateFilters = rsiSlots.length > 0 || emaSlots.length > 0 || usePrevCandle;
 
     for (let i = 0; i < n; i++) {
@@ -610,6 +613,9 @@
         pendingEntry = 0;
       }
 
+      const _barGi = lo + i;
+      const lastOfDay = (_barGi + 1 < base.n) && (base.dates[_barGi + 1] !== base.dates[_barGi]);
+
       // Immediate exits: stop loss, target, ATR trail.
       if (pos !== 0) {
         const long = pos === 1;
@@ -648,6 +654,9 @@
               else if (h[i] >= trailPrice) { exitPx = trailPrice; reason = 'atr_trail'; }
             }
           }
+        }
+        if (exitPx === null && noOvernight && lastOfDay) {
+          exitPx = c[i]; reason = 'day_close';
         }
         if (exitPx !== null) {
           const favExit = long ? (exitPx - entryPrice) : (entryPrice - exitPx);

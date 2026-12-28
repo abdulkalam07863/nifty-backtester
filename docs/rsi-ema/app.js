@@ -13,15 +13,16 @@
     timeframe: '5m', direction: 'both', exit_mode: 'signal', use_prev_candle: false,
     use_divergence: false, div_rsi_period: 14, div_pivot_width: 5,
     div_sl_points: 0, div_target_points: 0,
-    rsi_use1: true, rsi_tf1: '1D', rsi_period1: 14, rsi_long1: 50, rsi_short1: 50,
-    rsi_use2: true, rsi_tf2: '240m', rsi_period2: 14, rsi_long2: 50, rsi_short2: 50,
-    rsi_use3: true, rsi_tf3: '30m', rsi_period3: 14, rsi_long3: 50, rsi_short3: 50,
-    rsi_use4: true, rsi_tf4: '15m', rsi_period4: 14, rsi_long4: 50, rsi_short4: 50,
-    rsi_use5: true, rsi_tf5: '5m', rsi_period5: 14, rsi_long5: 50, rsi_short5: 50,
-    ema_use1: true, ema_tf1: '5m', ema_period1: 10,
-    ema_use2: true, ema_tf2: '15m', ema_period2: 20,
-    ema_use3: true, ema_tf3: '30m', ema_period3: 50,
-    ema_use4: true, ema_tf4: '60m', ema_period4: 100,
+    no_overnight_carry: false,
+    rsi_use1: false, rsi_tf1: '1D', rsi_period1: 14, rsi_long1: 50, rsi_short1: 50,
+    rsi_use2: false, rsi_tf2: '240m', rsi_period2: 14, rsi_long2: 50, rsi_short2: 50,
+    rsi_use3: false, rsi_tf3: '30m', rsi_period3: 14, rsi_long3: 50, rsi_short3: 50,
+    rsi_use4: false, rsi_tf4: '15m', rsi_period4: 14, rsi_long4: 50, rsi_short4: 50,
+    rsi_use5: false, rsi_tf5: '5m', rsi_period5: 14, rsi_long5: 50, rsi_short5: 50,
+    ema_use1: false, ema_tf1: '5m', ema_period1: 10,
+    ema_use2: false, ema_tf2: '15m', ema_period2: 20,
+    ema_use3: false, ema_tf3: '30m', ema_period3: 50,
+    ema_use4: false, ema_tf4: '60m', ema_period4: 100,
     ema_use5: false, ema_tf5: '1D', ema_period5: 200,
     capital: 100000, qty: 1, slippage: 0,
     use_sl: false, sl_points: 50,
@@ -30,7 +31,8 @@
   };
 
   const FIELD_IDS = ['timeframe', 'direction', 'start', 'end', 'exit_mode', 'use_prev_candle',
-    'use_divergence', 'div_rsi_period', 'div_pivot_width', 'div_sl_points', 'div_target_points'];
+    'use_divergence', 'div_rsi_period', 'div_pivot_width', 'div_sl_points', 'div_target_points',
+    'no_overnight_carry'];
   for (let i = 1; i <= 5; i++) {
     FIELD_IDS.push('rsi_use' + i, 'rsi_tf' + i, 'rsi_period' + i, 'rsi_long' + i, 'rsi_short' + i);
     FIELD_IDS.push('ema_use' + i, 'ema_tf' + i, 'ema_period' + i);
@@ -45,7 +47,8 @@
     'div_rsi_period', 'div_pivot_width', 'div_sl_points', 'div_target_points',
     'capital', 'qty', 'slippage', 'sl_points', 'target_points', 'atr_trail_period', 'atr_trail_mult']);
   const BOOLS = new Set(['rsi_use1', 'rsi_use2', 'rsi_use3', 'rsi_use4', 'rsi_use5',
-    'ema_use1', 'ema_use2', 'ema_use3', 'ema_use4', 'ema_use5', 'use_sl', 'use_target', 'use_prev_candle', 'use_divergence']);
+    'ema_use1', 'ema_use2', 'ema_use3', 'ema_use4', 'ema_use5', 'use_sl', 'use_target', 'use_prev_candle', 'use_divergence',
+    'no_overnight_carry']);
 
   const EMA_COLORS = ['#42a5f5', '#ab47bc', '#ffca28', '#26a69a', '#ff7043'];
   const RSI_COLORS = ['#f59e0b', '#38bdf8', '#a78bfa', '#34d399', '#fb7185'];
@@ -406,6 +409,7 @@
     if (reason === 'target') return 'Target';
     if (reason === 'atr_trail') return 'ATR trail';
     if (reason === 'signal_exit') return 'Signal exit';
+    if (reason === 'day_close') return 'Day close';
     return reason || 'Exit';
   }
 

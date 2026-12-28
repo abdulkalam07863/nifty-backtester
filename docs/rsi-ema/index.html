@@ -3,6 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
   <title>NIFTY 50 · RSI + EMA Backtester</title>
   <link rel="stylesheet" href="../static/style.css">
   <link rel="stylesheet" href="style.css">
@@ -50,6 +53,9 @@
         <div class="filter-block">
           <label class="toggle"><input type="checkbox" id="use_prev_candle"><span>Previous candle H/L filter</span></label>
         </div>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="no_overnight_carry"><span>No overnight carry (exit at day close)</span></label>
+        </div>
         <p class="hint">Signals use the bar close. Orders fill at the next bar open. Long: all enabled RSI filters are above their long levels, and enabled EMAs are stacked EMA 1 &gt; EMA 2 &gt; ... with close above EMA 1. Short is the reverse. Higher-timeframe values are used only after their candle closes. When Previous candle H/L filter is on, long also needs close above the previous candle high, and short needs close below the previous candle low.</p>
       </section>
 
@@ -58,7 +64,7 @@
         <p class="hint">Every enabled filter must agree. Choose any timeframe and period for each slot.</p>
 
         <div class="filter-block">
-          <label class="toggle"><input type="checkbox" id="rsi_use1" checked><span>RSI 1</span></label>
+          <label class="toggle"><input type="checkbox" id="rsi_use1" ><span>RSI 1</span></label>
           <div class="row two">
             <label>Timeframe
               <select id="rsi_tf1">
@@ -87,7 +93,7 @@
         </div>
 
         <div class="filter-block">
-          <label class="toggle"><input type="checkbox" id="rsi_use2" checked><span>RSI 2</span></label>
+          <label class="toggle"><input type="checkbox" id="rsi_use2" ><span>RSI 2</span></label>
           <div class="row two">
             <label>Timeframe
               <select id="rsi_tf2">
@@ -116,7 +122,7 @@
         </div>
 
         <div class="filter-block">
-          <label class="toggle"><input type="checkbox" id="rsi_use3" checked><span>RSI 3</span></label>
+          <label class="toggle"><input type="checkbox" id="rsi_use3" ><span>RSI 3</span></label>
           <div class="row two">
             <label>Timeframe
               <select id="rsi_tf3">
@@ -145,7 +151,7 @@
         </div>
 
         <div class="filter-block">
-          <label class="toggle"><input type="checkbox" id="rsi_use4" checked><span>RSI 4</span></label>
+          <label class="toggle"><input type="checkbox" id="rsi_use4" ><span>RSI 4</span></label>
           <div class="row two">
             <label>Timeframe
               <select id="rsi_tf4">
@@ -174,7 +180,7 @@
         </div>
 
         <div class="filter-block">
-          <label class="toggle"><input type="checkbox" id="rsi_use5" checked><span>RSI 5</span></label>
+          <label class="toggle"><input type="checkbox" id="rsi_use5" ><span>RSI 5</span></label>
           <div class="row two">
             <label>Timeframe
               <select id="rsi_tf5">
@@ -225,6 +231,10 @@
           </label>
         </div>
         <p class="hint">Divergence-only stop loss and target in index points. 0 = off. Used when RSI divergence is on. Uses the backtest timeframe. Bullish divergence: price makes a lower low, RSI makes a higher low. Bearish divergence: price makes a higher high, RSI makes a lower high. Pivot width is the number of bars on each side. Entries use the confirmation bar close. Other enabled filters control the exit. If only divergence is on, an opposite divergence closes the trade.</p>
+        <div class="actions">
+          <button type="button" id="divAutoRefineBtn" class="btn ghost small-btn">Auto refine (optional)</button>
+        </div>
+        <p class="hint">Puts the current divergence strategy into the miner and starts auto refine on its own.</p>
       </section>
 
       <section class="control-group">
@@ -232,7 +242,7 @@
         <p class="hint">Long needs close above EMA 1 and the enabled EMAs in order (EMA 1 &gt; EMA 2 &gt; ...). Short is the reverse. Set each EMA on any timeframe.</p>
 
         <div class="filter-block">
-          <label class="toggle"><input type="checkbox" id="ema_use1" checked><span>EMA 1 (fastest)</span></label>
+          <label class="toggle"><input type="checkbox" id="ema_use1" ><span>EMA 1 (fastest)</span></label>
           <div class="row two">
             <label>Timeframe
               <select id="ema_tf1">
@@ -255,7 +265,7 @@
         </div>
 
         <div class="filter-block">
-          <label class="toggle"><input type="checkbox" id="ema_use2" checked><span>EMA 2</span></label>
+          <label class="toggle"><input type="checkbox" id="ema_use2" ><span>EMA 2</span></label>
           <div class="row two">
             <label>Timeframe
               <select id="ema_tf2">
@@ -278,7 +288,7 @@
         </div>
 
         <div class="filter-block">
-          <label class="toggle"><input type="checkbox" id="ema_use3" checked><span>EMA 3</span></label>
+          <label class="toggle"><input type="checkbox" id="ema_use3" ><span>EMA 3</span></label>
           <div class="row two">
             <label>Timeframe
               <select id="ema_tf3">
@@ -301,7 +311,7 @@
         </div>
 
         <div class="filter-block">
-          <label class="toggle"><input type="checkbox" id="ema_use4" checked><span>EMA 4</span></label>
+          <label class="toggle"><input type="checkbox" id="ema_use4" ><span>EMA 4</span></label>
           <div class="row two">
             <label>Timeframe
               <select id="ema_tf4">
@@ -387,21 +397,25 @@
 
       <section class="control-group" id="divMinerSection">
         <h3>RSI divergence miner (separate)</h3>
-        <p class="hint">Mines only RSI divergence, one timeframe at a time, with its own saved list. Start it and it runs cycles until you press Stop. Each cycle searches random sets, scans losing trades of saved sets, sets stop and target from those losses, then refines every parameter on all checked timeframes. It uses the From, To and account fields above when you press Start.</p>
+        <p class="hint">Mines only RSI divergence, one timeframe at a time, with its own saved list. Start it and it runs cycles until you press Stop. Each cycle searches random sets, scans losing trades of saved sets, sets stop and target from those losses, then refines every parameter on all checked timeframes. It uses the From, To and account fields above when you press Start. To refine one saved set only, press Refine on its row. Refine scans that set's failed trades and saves a better child set.</p>
         <div class="div-tf-grid" id="divMinerTfs">
-          <label class="toggle"><input type="checkbox" data-div-tf="1m" checked><span>1m</span></label>
-          <label class="toggle"><input type="checkbox" data-div-tf="2m" checked><span>2m</span></label>
-          <label class="toggle"><input type="checkbox" data-div-tf="3m" checked><span>3m</span></label>
-          <label class="toggle"><input type="checkbox" data-div-tf="5m" checked><span>5m</span></label>
-          <label class="toggle"><input type="checkbox" data-div-tf="10m" checked><span>10m</span></label>
-          <label class="toggle"><input type="checkbox" data-div-tf="15m" checked><span>15m</span></label>
-          <label class="toggle"><input type="checkbox" data-div-tf="30m" checked><span>30m</span></label>
-          <label class="toggle"><input type="checkbox" data-div-tf="60m" checked><span>60m</span></label>
-          <label class="toggle"><input type="checkbox" data-div-tf="1D" checked><span>1D</span></label>
+          <label class="toggle"><input type="checkbox" data-div-tf="1m" ><span>1m</span></label>
+          <label class="toggle"><input type="checkbox" data-div-tf="2m" ><span>2m</span></label>
+          <label class="toggle"><input type="checkbox" data-div-tf="3m" ><span>3m</span></label>
+          <label class="toggle"><input type="checkbox" data-div-tf="5m" ><span>5m</span></label>
+          <label class="toggle"><input type="checkbox" data-div-tf="10m" ><span>10m</span></label>
+          <label class="toggle"><input type="checkbox" data-div-tf="15m" ><span>15m</span></label>
+          <label class="toggle"><input type="checkbox" data-div-tf="30m" ><span>30m</span></label>
+          <label class="toggle"><input type="checkbox" data-div-tf="60m" ><span>60m</span></label>
+          <label class="toggle"><input type="checkbox" data-div-tf="1D" ><span>1D</span></label>
         </div>
         <label>Min trades to keep a set
           <input type="number" id="divMineMinTrades" step="1" min="1" max="500" value="15">
         </label>
+        <div class="actions">
+          <button type="button" id="divMineSeedBtn" class="btn ghost small-btn">Put current strategy into miner</button>
+        </div>
+        <p class="hint">Puts the strategy from the backtest form into the miner's saved list (RSI divergence must be on). The miner then refines it from every angle and side.</p>
         <div class="actions">
           <button type="button" id="divMineStartBtn" class="btn primary">Start auto refine</button>
           <button type="button" id="divMineStopBtn" class="btn ghost" disabled>Stop</button>
@@ -536,7 +550,7 @@
           <tbody></tbody>
         </table>
       </div>
-      <p class="muted small" style="margin-top:8px">Each timeframe keeps its own best sets. Refinement notes show the changes made after scanning losing trades.</p>
+      <p class="muted small" style="margin-top:8px">Each timeframe keeps its own best sets. Refinement notes show the changes made after scanning losing trades. Press Refine on a row to refine that set only by its failed trades.</p>
     </section>
 
     <section class="card">
@@ -568,8 +582,8 @@
 
 <script src="../static/vendor/lightweight-charts.standalone.production.js"></script>
 <script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
-<script src="engine.js?v=6"></script>
-<script src="app.js?v=7"></script>
-<script src="div-miner.js?v=4"></script>
+<script src="engine.js?v=8"></script>
+<script src="app.js?v=9"></script>
+  <script src="div-miner.js?v=7"></script>
 </body>
 </html>
