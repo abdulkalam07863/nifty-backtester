@@ -188,8 +188,25 @@
     return bits.join(' · ');
   }
 
+  // Loss to win size: average loss divided by average win.
+  // 1 means an average loss equals an average win. Above 1 is worse.
+  function lossWinRatio(s) {
+    const aw = Number(s && s.avg_win) || 0;
+    const al = Math.abs(Number(s && s.avg_loss) || 0);
+    if (al <= 0) return 0;
+    if (aw <= 0) return null;
+    return al / aw;
+  }
+  // Score factor that rewards small losses against wins.
+  function balanceFactor(s) {
+    const aw = Number(s && s.avg_win) || 0;
+    const al = Math.abs(Number(s && s.avg_loss) || 0);
+    if (al <= 0) return 1;
+    if (aw <= 0) return 0.2;
+    return Math.min(1.25, (2 * aw) / (aw + al));
+  }
   function scoreOf(s) {
-    return (Number(s.return_pct) * Math.sqrt(Number(s.trades) || 0)) /
+    return (Number(s.return_pct) * Math.sqrt(Number(s.trades) || 0) * balanceFactor(s)) /
       (1 + Math.abs(Number(s.max_drawdown_pct) || 0) / 50);
   }
   function qualifies(s, minTrades) {
@@ -197,6 +214,10 @@
     if (!(Number(s.net_pnl) > 0)) return false;
     if (s.profit_factor === null || s.profit_factor === undefined) return false;
     if (isRuined(s)) return false;
+    const aw = Number(s.avg_win) || 0;
+    const al = Math.abs(Number(s.avg_loss) || 0);
+    // Reject sets whose average loss is more than 2.5x the average win.
+    if (aw > 0 && al > aw * 2.5) return false;
     return Number(s.profit_factor) >= RF_MIN;
   }
   function pickStats(s) {
@@ -204,6 +225,7 @@
       net_pnl: s.net_pnl, total_points: s.total_points, return_pct: s.return_pct,
       cagr_pct: s.cagr_pct, max_drawdown_pct: s.max_drawdown_pct, trades: s.trades,
       win_rate: s.win_rate, profit_factor: s.profit_factor, avg_trade: s.avg_trade,
+      avg_win: s.avg_win, avg_loss: s.avg_loss,
       wins: s.wins, losses: s.losses, buy_hold_pct: s.buy_hold_pct,
     };
   }
@@ -219,12 +241,17 @@
     }
     const avgLoss = lossN ? lossSum / lossN : 0;
     const avgWin = winN ? winSum / winN : 0;
+    const r5 = (v) => Math.max(10, Math.round(v / 5) * 5);
     return {
       losses: lossN,
       avgLoss: avgLoss,
       avgWin: avgWin,
-      derivedSl: avgLoss > 0 ? Math.max(10, Math.round(avgLoss / 5) * 5) : null,
-      derivedTgt: avgWin > 0 ? Math.max(10, Math.round(avgWin / 5) * 5) : null,
+      // First stop: cut a loss near the size of an average win (about 1:1).
+      derivedSl: avgWin > 0 ? r5(avgWin) : (avgLoss > 0 ? r5(avgLoss / 2) : null),
+      // Second stop: cut a loss near the size of an average loss.
+      derivedSlWide: avgLoss > 0 ? r5(avgLoss) : null,
+      // Keep the target at the average win size. Do not shrink wins to cut losses.
+      derivedTgt: avgWin > 0 ? r5(avgWin) : null,
     };
   }
 
@@ -241,6 +268,10 @@
       newLosses: Number(newStats && newStats.losses) || 0,
       oldWinRate: Number(oldStats && oldStats.win_rate) || 0,
       newWinRate: Number(newStats && newStats.win_rate) || 0,
+      oldAvgLoss: Math.abs(Number(oldStats && oldStats.avg_loss) || 0),
+      newAvgLoss: Math.abs(Number(newStats && newStats.avg_loss) || 0),
+      oldRatio: lossWinRatio(oldStats),
+      newRatio: lossWinRatio(newStats),
     };
   }
 
@@ -351,13 +382,22 @@
     let improved = 0;
     for (let k = 0; k < children && !stopRequested; k++) {
       let cg = mutate(curG);
-      // Use the loss-based stop and target. The last child always turns both on.
-      if (k === children - 1) {
+      // Each child tests one way to cut the big losing trades.
+      if (k === 0) {
+        // Stop loss near the average win size.
+        if (risk.derivedSl) cg.sl = risk.derivedSl;
+      } else if (k === 1 && children >= 4) {
+        // ATR trailing exit can close a losing trade before it grows.
+        cg.exitMode = 'atr_trail';
+        cg.atrMult = pick(DOMAINS.atrMult);
+        cg.atrPeriod = pick(DOMAINS.atrPeriod);
+      } else if (k === children - 2) {
+        // Wider stop loss near the average loss size.
+        if (risk.derivedSlWide) cg.sl = risk.derivedSlWide;
+      } else if (k === children - 1) {
+        // Stop loss near average win, with target at average win.
         if (risk.derivedSl) cg.sl = risk.derivedSl;
         if (risk.derivedTgt) cg.tgt = risk.derivedTgt;
-      } else {
-        if (cg.sl > 0 && risk.derivedSl) cg.sl = risk.derivedSl;
-        if (cg.tgt > 0 && risk.derivedTgt) cg.tgt = risk.derivedTgt;
       }
       cg = canon(cg);
       const c = await evaluate(cg, ctx, seen, { save: false });
@@ -551,7 +591,9 @@
     return 'SL ' + pair(r.oldSl, r.newSl, (v) => fmtPlain(v, 0)) +
       ' · Target ' + pair(r.oldTgt, r.newTgt, (v) => fmtPlain(v, 0)) + '\n' +
       'Losses ' + pair(r.oldLosses, r.newLosses, (v) => String(Math.round(Number(v) || 0))) +
-      ' · Win ' + pair(r.oldWinRate, r.newWinRate, (v) => fmtPlain(v, 1) + '%');
+      ' · Win ' + pair(r.oldWinRate, r.newWinRate, (v) => fmtPlain(v, 1) + '%') + '\n' +
+      'Avg loss ' + pair(r.oldAvgLoss, r.newAvgLoss, (v) => fmtPlain(v, 0)) +
+      ' · Loss/Win ' + pair(r.oldRatio, r.newRatio, (v) => fmtPlain(v, 2));
   }
 
   function scheduleRender() {
@@ -661,7 +703,8 @@
     const headers = ['rank', 'timeframe', 'summary', 'trades', 'win_rate_pct', 'profit_factor',
       'return_pct', 'net_pnl', 'cagr_pct', 'max_drawdown_pct', 'avg_trade', 'refined_from',
       'old_sl', 'new_sl', 'old_target', 'new_target', 'old_losses', 'new_losses',
-      'old_win_rate', 'new_win_rate', 'saved_at', 'params'];
+      'old_win_rate', 'new_win_rate', 'old_avg_loss', 'new_avg_loss',
+      'old_loss_win_ratio', 'new_loss_win_ratio', 'saved_at', 'params'];
     const rows = [headers.map(csvCell).join(',')];
     sortedList().forEach((e, i) => {
       const s = e.stats || {};
@@ -672,6 +715,7 @@
         r ? (r.parentSummary || '') : '',
         r ? r.oldSl : '', r ? r.newSl : '', r ? r.oldTgt : '', r ? r.newTgt : '',
         r ? r.oldLosses : '', r ? r.newLosses : '', r ? r.oldWinRate : '', r ? r.newWinRate : '',
+        r ? r.oldAvgLoss : '', r ? r.newAvgLoss : '', r ? r.oldRatio : '', r ? r.newRatio : '',
         e.ts ? new Date(e.ts).toISOString() : '', JSON.stringify(e.genome || {}),
       ].map(csvCell).join(','));
     });
