@@ -130,6 +130,49 @@
       <div id="equityChart" class="chart small-chart"></div>
     </section>
 
+    <section class="card" id="rangeCard">
+      <div class="card-head">
+        <div>
+          <h2>Nifty price range calculator</h2>
+          <p class="muted small">Actual high-to-low range for each day, week or month, from NIFTY 50 daily data. Use it to pick Target and Stop loss points.</p>
+        </div>
+      </div>
+      <div class="range-controls">
+        <label>Group by
+          <select id="rangeGroup">
+            <option value="day">Daily</option>
+            <option value="week">Weekly</option>
+            <option value="month">Monthly</option>
+          </select>
+        </label>
+        <label>From
+          <input type="date" id="rangeStart">
+        </label>
+        <label>To
+          <input type="date" id="rangeEnd">
+        </label>
+        <button type="button" id="rangeBtn" class="btn primary small-btn">Calculate range</button>
+      </div>
+      <p id="rangeNote" class="muted small"></p>
+      <div class="table-wrap range-table-wrap">
+        <table id="rangeTable">
+          <thead>
+          <tr>
+            <th>Period</th>
+            <th class="num">Open</th>
+            <th class="num">High</th>
+            <th class="num">Low</th>
+            <th class="num">Close</th>
+            <th class="num">Range (pts)</th>
+            <th class="num">Range %</th>
+            <th class="num">Days</th>
+          </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
     <section class="card">
       <div class="card-head">
         <div>
@@ -184,7 +227,7 @@
 
 <script src="../static/vendor/lightweight-charts.standalone.production.js"></script>
 <script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
-<script src="engine.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="engine.js?v=4"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

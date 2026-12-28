@@ -449,6 +449,77 @@
     renderTrades(data);
   }
 
+  // ------------------------------------------------------------ price range
+  function minusMonths(dateStr, months) {
+    const parts = String(dateStr || '').split('-').map(Number);
+    if (parts.length !== 3 || parts.some((x) => !Number.isFinite(x))) return dateStr;
+    let y = parts[0], m = parts[1] - months, d = parts[2];
+    while (m < 1) { m += 12; y -= 1; }
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    if (d > lastDay) d = lastDay;
+    return y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+  }
+
+  function rangePeriodLabel(x) {
+    if (x === 'day') return 'Daily';
+    if (x === 'week') return 'Weekly';
+    return 'Monthly';
+  }
+
+  async function runRange() {
+    const btn = $('rangeBtn');
+    const note = $('rangeNote');
+    const start = $('rangeStart').value;
+    const end = $('rangeEnd').value;
+    const group = $('rangeGroup').value || 'day';
+    if (!start || !end) { note.textContent = 'Choose both From and To dates.'; return; }
+    if (start > end) { note.textContent = 'From date must be on or before To date.'; return; }
+    btn.disabled = true;
+    note.textContent = 'Calculating…';
+    try {
+      const res = await window.NiftyDoEngine.rangeReport({ start: start, end: end, group: group });
+      renderRange(res);
+    } catch (err) {
+      note.textContent = err.message || String(err);
+      const tbody = $('rangeTable').querySelector('tbody');
+      tbody.innerHTML = '';
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function renderRange(res) {
+    const s = res.summary;
+    const label = rangePeriodLabel(res.meta.group);
+    $('rangeNote').textContent =
+      label + ' range from ' + res.meta.from + ' to ' + res.meta.to +
+      ' · ' + s.periods + ' period' + (s.periods === 1 ? '' : 's') +
+      ' · Average ' + fmtPlain(s.avg_range, 2, ' pts') + ' (' + fmtPlain(s.avg_range_pct, 2, '%') + ')' +
+      ' · Median ' + fmtPlain(s.median_range, 2, ' pts') +
+      ' · Max ' + fmtPlain(s.max_range, 2, ' pts') + ' (' + s.max_range_period + ')' +
+      ' · Min ' + fmtPlain(s.min_range, 2, ' pts') + ' (' + s.min_range_period + ')';
+
+    const tbody = $('rangeTable').querySelector('tbody');
+    tbody.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    for (const row of res.rows) {
+      const tr = document.createElement('tr');
+      const cells = [
+        row.period,
+        fmtPlain(row.open, 2), fmtPlain(row.high, 2), fmtPlain(row.low, 2), fmtPlain(row.close, 2),
+        fmtPlain(row.range_points, 2), fmtPlain(row.range_pct, 2, '%'), String(row.days),
+      ];
+      cells.forEach((val, idx) => {
+        const td = document.createElement('td');
+        if (idx > 0) td.className = 'num';
+        td.textContent = val;
+        tr.appendChild(td);
+      });
+      frag.appendChild(tr);
+    }
+    tbody.appendChild(frag);
+  }
+
   let initStarted = false;
   async function init() {
     if (initStarted) return;
@@ -471,6 +542,16 @@
       }
       $('dataChip').textContent = 'Data: ' + config.data_start + ' → ' + config.data_end;
       applyDefaults();
+      const rs = $('rangeStart'), re = $('rangeEnd');
+      if (rs && re && config.data_end) {
+        for (const id of ['rangeStart', 'rangeEnd']) {
+          if ($(id)) { $(id).min = config.data_start; $(id).max = config.data_end; }
+        }
+        re.value = config.data_end;
+        let rstart = minusMonths(config.data_end, 3);
+        if (config.data_start && rstart < config.data_start) rstart = config.data_start;
+        rs.value = rstart;
+      }
     } catch (err) {
       showError('Could not load app data index: ' + err.message);
       setStatus('Error', 'err');
@@ -497,6 +578,14 @@
         tradeSort = sortSel.value || 'newest';
         if (lastResult) renderTrades(lastResult);
       });
+    }
+
+    if ($('rangeBtn')) {
+      $('rangeBtn').addEventListener('click', runRange);
+      $('rangeGroup').addEventListener('change', runRange);
+      $('rangeStart').addEventListener('change', runRange);
+      $('rangeEnd').addEventListener('change', runRange);
+      runRange();
     }
 
     await runBacktest();

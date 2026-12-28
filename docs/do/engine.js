@@ -427,7 +427,106 @@
     return { meta, stats, chart, equity: equityCurve, trades: publicTrades };
   }
 
-  const api = { run, validateParams, loadTimeframe, DEFAULTS, TIMEFRAMES };
+  // ------------------------------------------------------------ price range
+  function validateRangeParams(raw) {
+    const r = Object.assign({ start: DEFAULTS.start, end: DEFAULTS.end, group: 'day' }, raw || {});
+    r.start = String(r.start);
+    r.end = String(r.end);
+    r.group = String(r.group || 'day');
+    if (!['day', 'week', 'month'].includes(r.group)) throw new Error('Group by must be day, week or month');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(r.start) || !/^\d{4}-\d{2}-\d{2}$/.test(r.end)) {
+      throw new Error('Invalid start or end date');
+    }
+    if (Number.isNaN(Date.parse(r.start + 'T00:00:00Z')) || Number.isNaN(Date.parse(r.end + 'T00:00:00Z'))) {
+      throw new Error('Invalid start or end date');
+    }
+    if (r.start > r.end) throw new Error('Start date must be on or before end date');
+    return r;
+  }
+
+  async function rangeReport(raw) {
+    const r = validateRangeParams(raw);
+    const startC = dateIntOf(r.start);
+    const endC = dateIntOf(r.end);
+    const base = await loadTimeframe('1D');
+    const lo = lowerBound(base.dates, startC, 0, base.n);
+    const hi = upperBound(base.dates, endC, 0, base.n);
+    if (lo >= hi) throw new Error('No trading days in the selected date range.');
+
+    const periods = [];
+    let cur = null, curKey = null;
+    for (let i = lo; i < hi; i++) {
+      let key, period, pStart, pEnd;
+      if (r.group === 'day') {
+        key = base.dates[i];
+        pStart = fmtWall(base.epoch[i], true);
+        pEnd = pStart;
+        period = pStart;
+      } else if (r.group === 'month') {
+        key = Math.floor(base.dates[i] / 100);
+        const y = Math.floor(key / 100), m = key % 100;
+        period = y + '-' + pad2(m);
+        pStart = period; pEnd = period;
+      } else {
+        const dayNum = Math.floor(base.epoch[i] / 86400);
+        const weekStartDay = dayNum - ((dayNum + 3) % 7);
+        key = weekStartDay;
+        pStart = fmtWall(weekStartDay * 86400, true);
+        pEnd = fmtWall((weekStartDay + 6) * 86400, true);
+        period = pStart + ' to ' + pEnd;
+      }
+      if (key !== curKey) {
+        curKey = key;
+        cur = {
+          period: period, start: pStart, end: pEnd, bars: 0,
+          open: base.open[i], high: base.high[i], low: base.low[i], close: base.close[i],
+          _rangeHigh: base.high[i], _rangeLow: base.low[i],
+        };
+        periods.push(cur);
+      }
+      if (base.high[i] > cur._rangeHigh) { cur._rangeHigh = base.high[i]; cur.high = base.high[i]; }
+      if (base.low[i] < cur._rangeLow) { cur._rangeLow = base.low[i]; cur.low = base.low[i]; }
+      cur.close = base.close[i];
+      cur.bars++;
+    }
+
+    const rows = periods.map((p) => {
+      const rangePts = p._rangeHigh - p._rangeLow;
+      return {
+        period: p.period, start: p.start, end: p.end,
+        open: round2(p.open), high: round2(p.high), low: round2(p.low), close: round2(p.close),
+        range_points: round2(rangePts),
+        range_pct: roundN(p._rangeLow ? (rangePts / p._rangeLow) * 100 : 0, 2),
+        days: p.bars,
+      };
+    });
+
+    const ranges = rows.map((x) => x.range_points);
+    const sorted = ranges.slice().sort((a, b) => a - b);
+    const mid = sorted.length >> 1;
+    const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+    const sum = ranges.reduce((a, b) => a + b, 0);
+    const pctSum = rows.reduce((a, b) => a + b.range_pct, 0);
+    let maxRow = rows[0], minRow = rows[0];
+    for (const row of rows) {
+      if (row.range_points > maxRow.range_points) maxRow = row;
+      if (row.range_points < minRow.range_points) minRow = row;
+    }
+    return {
+      meta: { timeframe: '1D', group: r.group, from: r.start, to: r.end, periods: rows.length },
+      summary: {
+        periods: rows.length,
+        avg_range: round2(sum / rows.length),
+        median_range: round2(median),
+        avg_range_pct: round2(pctSum / rows.length),
+        max_range: maxRow.range_points, max_range_period: maxRow.period,
+        min_range: minRow.range_points, min_range_period: minRow.period,
+      },
+      rows: rows,
+    };
+  }
+
+  const api = { run, validateParams, loadTimeframe, rangeReport, DEFAULTS, TIMEFRAMES };
   global.NiftyDoEngine = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
