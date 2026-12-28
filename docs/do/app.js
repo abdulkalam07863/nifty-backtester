@@ -12,13 +12,13 @@
   const DEFAULT_PARAMS = {
     timeframe: '5m', direction: 'both',
     entry_mode: 'day_open', breakout_candles: 1,
-    target_points: 100, sl_points: 50,
+    target_points: 100, sl_points: 50, opp_stop_candles: 0,
     capital: 100000, qty: 1, slippage: 0,
   };
 
   const FIELD_IDS = ['timeframe', 'direction', 'entry_mode', 'breakout_candles', 'start', 'end',
-    'target_points', 'sl_points', 'capital', 'qty', 'slippage'];
-  const NUMERIC = new Set(['breakout_candles', 'target_points', 'sl_points', 'capital', 'qty', 'slippage']);
+    'target_points', 'sl_points', 'opp_stop_candles', 'capital', 'qty', 'slippage'];
+  const NUMERIC = new Set(['breakout_candles', 'target_points', 'sl_points', 'opp_stop_candles', 'capital', 'qty', 'slippage']);
 
   function fmtMoney(v, withSign = true) {
     if (v === null || v === undefined || Number.isNaN(Number(v))) return '—';
@@ -107,6 +107,7 @@
     const nums = [
       ['breakout_candles', 'Breakout candles'],
       ['target_points', 'Target (points)'], ['sl_points', 'Stop loss (points)'],
+      ['opp_stop_candles', 'Opposite-candle stop (N)'],
       ['capital', 'Capital'], ['qty', 'Lots'], ['slippage', 'Slippage'],
     ];
     for (const [k, label] of nums) {
@@ -119,6 +120,9 @@
     }
     if (p.target_points <= 0) return 'Target must be positive.';
     if (p.sl_points <= 0) return 'Stop loss must be positive.';
+    if (!Number.isInteger(p.opp_stop_candles) || p.opp_stop_candles < 0 || p.opp_stop_candles > 100) {
+      return 'Opposite-candle stop must be a whole number from 0 to 100.';
+    }
     if (p.capital <= 0) return 'Capital must be positive.';
     if (p.qty <= 0) return 'Lots must be positive.';
     if (p.slippage < 0) return 'Slippage cannot be negative.';
@@ -284,6 +288,7 @@
     if (reason === 'stop_loss') return 'Stop loss';
     if (reason === 'target') return 'Target';
     if (reason === 'day_close') return 'Day close';
+    if (reason === 'opposite_candles') return 'Opposite candles';
     return reason || 'Exit';
   }
 
@@ -437,7 +442,8 @@
         ? 'breakout of first ' + params.breakout_candles + ' candle' + (params.breakout_candles === 1 ? '' : 's')
         : 'Day Open close') +
       ' · Target ' + params.target_points + ' pts' +
-      ' · Stop loss ' + params.sl_points + ' pts';
+      ' · Stop loss ' + params.sl_points + ' pts' +
+      (params.opp_stop_candles > 0 ? ' · Opposite-candle stop ' + params.opp_stop_candles : '');
     $('chartNote').textContent = meta.chart_truncated
       ? 'Chart shows the latest ' + meta.chart_bars.toLocaleString('en-IN') + ' bars of ' + meta.bars_tested.toLocaleString('en-IN') + ' tested bars. Stats use the full range.'
       : 'Candles are ' + tf + ' bars. The orange line is the Day Open. L/S mark entries, X marks exits.';

@@ -68,6 +68,12 @@
             <input type="number" id="sl_points" step="any" min="0.0001" value="50">
           </label>
         </div>
+        <div class="row two">
+          <label>Opposite-candle stop (N)
+            <input type="number" id="opp_stop_candles" step="1" min="0" max="100" value="0">
+          </label>
+        </div>
+        <p class="hint">Opposite-candle stop: 0 = off. Set N (1 to 100) to exit when N candles in a row close against the trade. For a long, that is N red candles (close below open). For a short, that is N green candles (close above open). Exit fills at that candle close.</p>
       </section>
 
       <section class="control-group">
@@ -233,7 +239,7 @@
 
 <script src="../static/vendor/lightweight-charts.standalone.production.js"></script>
 <script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
-<script src="engine.js?v=4"></script>
-<script src="app.js?v=5"></script>
+<script src="engine.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

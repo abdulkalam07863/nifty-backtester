@@ -24,7 +24,7 @@
   const DEFAULTS = {
     timeframe: '5m', direction: 'both', start: '2025-07-01', end: '2026-12-18',
     entry_mode: 'day_open', breakout_candles: 1,
-    target_points: 100, sl_points: 50, capital: 100000, qty: 1, slippage: 0,
+    target_points: 100, sl_points: 50, opp_stop_candles: 0, capital: 100000, qty: 1, slippage: 0,
   };
 
   const tfCache = new Map();
@@ -144,6 +144,8 @@
     if (p.start > p.end) throw new Error('Start date must be on or before end date');
     p.target_points = asNum(p.target_points, 'Target (points)', 0.0001, 100000);
     p.sl_points = asNum(p.sl_points, 'Stop loss (points)', 0.0001, 100000);
+    p.opp_stop_candles = asNum(p.opp_stop_candles, 'Opposite-candle stop (N)', 0, 100);
+    if (!Number.isInteger(p.opp_stop_candles)) throw new Error('Opposite-candle stop must be a whole number');
     p.capital = asNum(p.capital, 'Capital', 1, 1e12);
     p.qty = asNum(p.qty, 'Lots', 0.0001, 1e9);
     p.slippage = asNum(p.slippage, 'Slippage', 0, 10000);
@@ -204,6 +206,7 @@
     const slip = p.slippage;
     const slPts = p.sl_points;
     const tpPts = p.target_points;
+    const oppN = p.opp_stop_candles;
     const breakoutMode = p.entry_mode === 'candle_breakout';
     const brkN = p.breakout_candles;
 
@@ -214,6 +217,7 @@
     let slPrice = 0, targetPrice = 0;
     let pendingEntry = 0;
     let maxFav = 0, maxAdv = 0;
+    let oppCount = 0;
     let realized = 0, inMarketBars = 0;
     let curDate = 0, dayOpen = 0, tradedToday = false;
     let dayStartIdx = 0, dayBars = 0, rangeHigh = -Infinity, rangeLow = Infinity;
@@ -269,7 +273,7 @@
         entryPrice = pos === 1 ? o[i] + slip : o[i] - slip;
         entryIdx = i; entryEpoch = epoch[i]; entryLotSize = niftyLotSize(epoch[i]);
         entryDayOpen = dayOpen;
-        maxFav = 0; maxAdv = 0;
+        maxFav = 0; maxAdv = 0; oppCount = 0;
         slPrice = pos === 1 ? entryPrice - slPts : entryPrice + slPts;
         targetPrice = pos === 1 ? entryPrice + tpPts : entryPrice - tpPts;
       }
@@ -298,12 +302,17 @@
             else if (l[i] <= targetPrice) { exitPx = targetPrice; reason = 'target'; }
           }
         }
+        if (exitPx === null && oppN > 0) {
+          const opposite = long ? (c[i] < o[i]) : (c[i] > o[i]);
+          oppCount = opposite ? oppCount + 1 : 0;
+          if (oppCount >= oppN) { exitPx = c[i]; reason = 'opposite_candles'; }
+        }
         if (exitPx !== null) {
           addTrade(i, closeEpoch[i], exitPx, reason);
-          pos = 0; entryLotSize = 0; slPrice = 0; targetPrice = 0;
+          pos = 0; entryLotSize = 0; slPrice = 0; targetPrice = 0; oppCount = 0;
         } else if (lastOfDay) {
           addTrade(i, closeEpoch[i], c[i], 'day_close');
-          pos = 0; entryLotSize = 0; slPrice = 0; targetPrice = 0;
+          pos = 0; entryLotSize = 0; slPrice = 0; targetPrice = 0; oppCount = 0;
         }
       }
 
