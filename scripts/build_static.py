@@ -17,7 +17,7 @@ import calendar
 import json
 import os
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 
@@ -59,6 +59,85 @@ def default_start(end_str: str, start_str: str) -> str:
     return s.isoformat()
 
 
+
+def _r2(x):
+    return round(float(x) + 1e-12, 2)
+
+
+def compute_ranges(rows):
+    """Group daily bars into day, week (Monday-Sunday) and month price ranges.
+
+    rows: list of (date_iso, open, high, low, close) sorted by date.
+    Returns dict with per-group summary and row list, same shape as the
+    browser rangeReport so docs/data/ranges.json can be shown without a click.
+    """
+    out = {}
+    for group in ('day', 'week', 'month'):
+        periods = []
+        cur = None
+        cur_key = None
+        for d, o, h, l, c in rows:
+            if group == 'day':
+                key = d
+                p_start = p_end = d
+                label = d
+            elif group == 'month':
+                key = d[:7]
+                p_start = p_end = key
+                label = key
+            else:
+                dt = datetime.strptime(d, '%Y-%m-%d').date()
+                ws = dt - timedelta(days=dt.weekday())
+                we = ws + timedelta(days=6)
+                key = ws.isoformat()
+                p_start = ws.isoformat()
+                p_end = we.isoformat()
+                label = p_start + ' to ' + p_end
+            if key != cur_key:
+                cur_key = key
+                cur = {
+                    'period': label, 'start': p_start, 'end': p_end,
+                    'open': float(o), 'high': float(h), 'low': float(l), 'close': float(c),
+                    'days': 0,
+                }
+                periods.append(cur)
+            if h > cur['high']:
+                cur['high'] = float(h)
+            if l < cur['low']:
+                cur['low'] = float(l)
+            cur['close'] = float(c)
+            cur['days'] += 1
+        rng_rows = []
+        for p in periods:
+            pts = p['high'] - p['low']
+            rng_rows.append({
+                'period': p['period'], 'start': p['start'], 'end': p['end'],
+                'open': _r2(p['open']), 'high': _r2(p['high']), 'low': _r2(p['low']),
+                'close': _r2(p['close']),
+                'range_points': _r2(pts),
+                'range_pct': _r2((pts / p['low']) * 100 if p['low'] else 0),
+                'days': p['days'],
+            })
+        ranges = sorted(x['range_points'] for x in rng_rows)
+        n = len(ranges)
+        mid = n >> 1
+        median = ranges[mid] if n % 2 else (ranges[mid - 1] + ranges[mid]) / 2
+        max_row = max(rng_rows, key=lambda x: x['range_points'])
+        min_row = min(rng_rows, key=lambda x: x['range_points'])
+        out[group] = {
+            'summary': {
+                'periods': n,
+                'avg_range': _r2(sum(ranges) / n),
+                'median_range': _r2(median),
+                'avg_range_pct': _r2(sum(x['range_pct'] for x in rng_rows) / n),
+                'max_range': max_row['range_points'], 'max_range_period': max_row['period'],
+                'min_range': min_row['range_points'], 'min_range_period': min_row['period'],
+            },
+            'rows': rng_rows,
+        }
+    return out
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     path = data_path()
@@ -86,6 +165,7 @@ def main():
         'last': {},
     }
     max_err = 0.0
+    daily_rows = []
     for tf in bt.TIMEFRAMES:
         bars = eng.get_bars(tf).sort_values('timestamp').reset_index(drop=True)
         n = len(bars)
@@ -107,9 +187,26 @@ def main():
         meta['counts'][tf] = int(n)
         meta['first'][tf] = bars['timestamp'].iloc[0].strftime('%Y-%m-%d %H:%M')
         meta['last'][tf] = bars['timestamp'].iloc[-1].strftime('%Y-%m-%d %H:%M')
+        if tf == '1D':
+            daily_rows = list(zip(
+                bars['timestamp'].dt.strftime('%Y-%m-%d'),
+                bars['open'].astype(float), bars['high'].astype(float),
+                bars['low'].astype(float), bars['close'].astype(float),
+            ))
         print(f'{tf:>3}: {n:>9,} bars -> {fn} ({os.path.getsize(path)/1e6:.2f} MB)')
     with open(os.path.join(OUT_DIR, 'meta.json'), 'w', encoding='utf-8') as f:
         json.dump(meta, f, separators=(',', ':'))
+    ranges = {
+        'built_at': meta['built_at'],
+        'data_start': eng.data_start,
+        'data_end': eng.data_end,
+        'groups': compute_ranges(daily_rows),
+    }
+    with open(os.path.join(OUT_DIR, 'ranges.json'), 'w', encoding='utf-8') as f:
+        json.dump(ranges, f, separators=(',', ':'))
+    print(f"ranges.json: {len(ranges['groups']['day']['rows'])} days, "
+          f"{len(ranges['groups']['week']['rows'])} weeks, "
+          f"{len(ranges['groups']['month']['rows'])} months")
     total = sum(os.path.getsize(os.path.join(OUT_DIR, fn)) for fn in meta['files'].values())
     print(f'total binary size: {total/1e6:.2f} MB; max price rounding error: {max_err:.8f}')
 

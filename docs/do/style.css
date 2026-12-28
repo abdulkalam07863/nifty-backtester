@@ -62,3 +62,38 @@
 @media (max-width: 700px) {
   .chart-card .legend { max-width: 100%; justify-content: flex-start; }
 }
+
+.auto-range {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.auto-range-tile {
+  border: 1px solid var(--line, #23313f);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.auto-range-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.auto-range-value {
+  font-size: 20px;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.auto-range-period {
+  margin-top: 2px;
+}
+
+@media (max-width: 700px) {
+  .auto-range { grid-template-columns: 1fr; }
+}

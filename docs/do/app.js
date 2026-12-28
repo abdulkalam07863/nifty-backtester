@@ -520,6 +520,47 @@
     tbody.appendChild(frag);
   }
 
+  function renderAutoRange(ranges) {
+    const groups = (ranges && ranges.groups) || {};
+    const map = [['day', 'Day'], ['week', 'Week'], ['month', 'Month']];
+    for (const [g, cap] of map) {
+      const wrap = groups[g];
+      const per = $('auto' + cap + 'Period');
+      const val = $('auto' + cap + 'Value');
+      const sub = $('auto' + cap + 'Sub');
+      if (!per || !val || !sub) continue;
+      if (!wrap || !wrap.rows || !wrap.rows.length) {
+        per.textContent = 'No data';
+        val.textContent = '—';
+        sub.textContent = '';
+        continue;
+      }
+      const rows = wrap.rows;
+      const last = rows[rows.length - 1];
+      const s = wrap.summary || {};
+      per.textContent = last.period + ' · ' + last.days + ' day' + (last.days === 1 ? '' : 's');
+      val.textContent = fmtPlain(last.range_points, 2, ' pts') + ' (' + fmtPlain(last.range_pct, 2, '%') + ')';
+      sub.textContent = 'High ' + fmtPlain(last.high, 2) + ' · Low ' + fmtPlain(last.low, 2) +
+        ' · Average ' + fmtPlain(s.avg_range, 2, ' pts') + ' (' + fmtPlain(s.avg_range_pct, 2, '%') + ')';
+    }
+    const note = $('autoRangeNote');
+    if (note) {
+      note.textContent = 'Auto range from Nifty daily data up to ' + (ranges.data_end || '') +
+        (ranges.built_at ? ' · data built ' + ranges.built_at : '');
+    }
+  }
+
+  async function loadAutoRange() {
+    try {
+      const res = await fetch('../data/ranges.json', { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      renderAutoRange(await res.json());
+    } catch (err) {
+      const note = $('autoRangeNote');
+      if (note) note.textContent = 'Auto range data is not available right now. Use the calculator below.';
+    }
+  }
+
   let initStarted = false;
   async function init() {
     if (initStarted) return;
@@ -579,6 +620,8 @@
         if (lastResult) renderTrades(lastResult);
       });
     }
+
+    loadAutoRange();
 
     if ($('rangeBtn')) {
       $('rangeBtn').addEventListener('click', runRange);

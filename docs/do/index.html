@@ -137,6 +137,12 @@
           <p class="muted small">Actual high-to-low range for each day, week or month, from NIFTY 50 daily data. Use it to pick Target and Stop loss points.</p>
         </div>
       </div>
+      <div id="autoRange" class="auto-range" aria-live="polite">
+        <div class="auto-range-tile"><div class="auto-range-label">Daily</div><div class="auto-range-period muted small" id="autoDayPeriod">Loading…</div><div class="auto-range-value" id="autoDayValue">—</div><div class="auto-range-sub muted small" id="autoDaySub"></div></div>
+        <div class="auto-range-tile"><div class="auto-range-label">Weekly</div><div class="auto-range-period muted small" id="autoWeekPeriod">Loading…</div><div class="auto-range-value" id="autoWeekValue">—</div><div class="auto-range-sub muted small" id="autoWeekSub"></div></div>
+        <div class="auto-range-tile"><div class="auto-range-label">Monthly</div><div class="auto-range-period muted small" id="autoMonthPeriod">Loading…</div><div class="auto-range-value" id="autoMonthValue">—</div><div class="auto-range-sub muted small" id="autoMonthSub"></div></div>
+      </div>
+      <p id="autoRangeNote" class="muted small"></p>
       <div class="range-controls">
         <label>Group by
           <select id="rangeGroup">
@@ -228,6 +234,6 @@
 <script src="../static/vendor/lightweight-charts.standalone.production.js"></script>
 <script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
 <script src="engine.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
