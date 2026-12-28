@@ -7,6 +7,11 @@
  * Long when a bar closes above Day Open, short when a bar closes below it.
  * Entry fills at the next bar open. Exit at Target points, Stop loss points,
  * or the last bar close of the same day. One trade per day.
+ *
+ * Optional breakout entry: range = high and low of the first N candles of the
+ * day. Long when a later bar closes above the range high (breakout). Short
+ * when a later bar closes below the range low (breakdown). N = 1 gives the
+ * first candle breakout, N = 2 gives the first two candles breakout.
  */
 (function (global) {
   'use strict';
@@ -18,6 +23,7 @@
 
   const DEFAULTS = {
     timeframe: '5m', direction: 'both', start: '2025-07-01', end: '2026-12-18',
+    entry_mode: 'day_open', breakout_candles: 1,
     target_points: 100, sl_points: 50, capital: 100000, qty: 1, slippage: 0,
   };
 
@@ -123,6 +129,10 @@
     if (!TIMEFRAMES.includes(p.timeframe)) throw new Error('Unsupported timeframe');
     p.direction = String(p.direction);
     if (!['both', 'long', 'short'].includes(p.direction)) throw new Error('Direction must be both, long or short');
+    p.entry_mode = String(p.entry_mode || 'day_open');
+    if (!['day_open', 'candle_breakout'].includes(p.entry_mode)) throw new Error('Entry mode must be day_open or candle_breakout');
+    p.breakout_candles = asNum(p.breakout_candles, 'Breakout candles', 1, 100);
+    if (!Number.isInteger(p.breakout_candles)) throw new Error('Breakout candles must be a whole number');
     p.start = String(p.start);
     p.end = String(p.end);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(p.start) || !/^\d{4}-\d{2}-\d{2}$/.test(p.end)) {
@@ -194,6 +204,8 @@
     const slip = p.slippage;
     const slPts = p.sl_points;
     const tpPts = p.target_points;
+    const breakoutMode = p.entry_mode === 'candle_breakout';
+    const brkN = p.breakout_candles;
 
     const equity = new Float64Array(n);
     const dayOpenAt = new Float64Array(n);
@@ -204,6 +216,7 @@
     let maxFav = 0, maxAdv = 0;
     let realized = 0, inMarketBars = 0;
     let curDate = 0, dayOpen = 0, tradedToday = false;
+    let dayStartIdx = 0, dayBars = 0, rangeHigh = -Infinity, rangeLow = Infinity;
 
     function addTrade(exitIdx, exitEpoch, exitPrice, reason) {
       const lotSize = entryLotSize || niftyLotSize(entryEpoch);
@@ -236,8 +249,18 @@
         dayOpen = o[i];
         tradedToday = false;
         pendingEntry = 0;
+        dayStartIdx = i;
+        dayBars = 0;
+        rangeHigh = -Infinity;
+        rangeLow = Infinity;
       }
       dayOpenAt[i] = dayOpen;
+      if (dayBars < brkN) {
+        if (h[i] > rangeHigh) rangeHigh = h[i];
+        if (l[i] < rangeLow) rangeLow = l[i];
+      }
+      dayBars++;
+      const rangeReady = (i - dayStartIdx + 1) > brkN;
       const lastOfDay = (i === n - 1) || (dates[i + 1] !== curDate);
 
       if (pendingEntry !== 0 && pos === 0) {
@@ -291,7 +314,15 @@
       if (i === n - 1) break;
 
       if (pos === 0 && !tradedToday && !lastOfDay) {
-        if (c[i] > dayOpen && allowLong) {
+        if (breakoutMode) {
+          if (rangeReady) {
+            if (c[i] > rangeHigh && allowLong) {
+              pendingEntry = 1; tradedToday = true;
+            } else if (c[i] < rangeLow && allowShort) {
+              pendingEntry = -1; tradedToday = true;
+            }
+          }
+        } else if (c[i] > dayOpen && allowLong) {
           pendingEntry = 1; tradedToday = true;
         } else if (c[i] < dayOpen && allowShort) {
           pendingEntry = -1; tradedToday = true;

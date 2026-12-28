@@ -47,6 +47,20 @@
         <h3>DO strategy</h3>
         <p class="hint">Day Open is the open price of the first bar of each day. Long when a bar closes above Day Open. Short when a bar closes below Day Open. Entry fills at the next bar open. One trade per day. Exit at Target, Stop loss, or the last bar close of the same day.</p>
         <div class="row two">
+          <label>Entry rule
+            <select id="entry_mode">
+              <option value="day_open">Day Open close</option>
+              <option value="candle_breakout">First N candle breakout</option>
+            </select>
+          </label>
+        </div>
+        <div class="row two hidden" id="breakoutRow">
+          <label>Breakout candles (N)
+            <input type="number" id="breakout_candles" step="1" min="1" max="100" value="1">
+          </label>
+        </div>
+        <p class="hint">In breakout mode, the range is the high and low of the first N candles of the day. Long when a later bar closes above the range high. Short when a later bar closes below the range low. N = 1 uses the first candle. N = 2 uses the first two candles.</p>
+        <div class="row two">
           <label>Target (points)
             <input type="number" id="target_points" step="any" min="0.0001" value="100">
           </label>
@@ -170,7 +184,7 @@
 
 <script src="../static/vendor/lightweight-charts.standalone.production.js"></script>
 <script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
-<script src="engine.js?v=2"></script>
-<script src="app.js?v=1"></script>
+<script src="engine.js?v=3"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

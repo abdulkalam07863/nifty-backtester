@@ -11,13 +11,14 @@
 
   const DEFAULT_PARAMS = {
     timeframe: '5m', direction: 'both',
+    entry_mode: 'day_open', breakout_candles: 1,
     target_points: 100, sl_points: 50,
     capital: 100000, qty: 1, slippage: 0,
   };
 
-  const FIELD_IDS = ['timeframe', 'direction', 'start', 'end',
+  const FIELD_IDS = ['timeframe', 'direction', 'entry_mode', 'breakout_candles', 'start', 'end',
     'target_points', 'sl_points', 'capital', 'qty', 'slippage'];
-  const NUMERIC = new Set(['target_points', 'sl_points', 'capital', 'qty', 'slippage']);
+  const NUMERIC = new Set(['breakout_candles', 'target_points', 'sl_points', 'capital', 'qty', 'slippage']);
 
   function fmtMoney(v, withSign = true) {
     if (v === null || v === undefined || Number.isNaN(Number(v))) return '—';
@@ -104,11 +105,17 @@
     if (!p.start || !p.end) return 'Choose both start and end dates.';
     if (p.start > p.end) return 'Start date must be on or before end date.';
     const nums = [
+      ['breakout_candles', 'Breakout candles'],
       ['target_points', 'Target (points)'], ['sl_points', 'Stop loss (points)'],
       ['capital', 'Capital'], ['qty', 'Lots'], ['slippage', 'Slippage'],
     ];
     for (const [k, label] of nums) {
       if (!Number.isFinite(p[k])) return label + ' must be a number.';
+    }
+    if (p.entry_mode === 'candle_breakout') {
+      if (!Number.isInteger(p.breakout_candles) || p.breakout_candles < 1 || p.breakout_candles > 100) {
+        return 'Breakout candles must be a whole number from 1 to 100.';
+      }
     }
     if (p.target_points <= 0) return 'Target must be positive.';
     if (p.sl_points <= 0) return 'Stop loss must be positive.';
@@ -426,11 +433,16 @@
       ' to ' + meta.last_bar +
       ' · Timeframe ' + tf +
       ' · Direction ' + params.direction +
+      ' · Entry ' + (params.entry_mode === 'candle_breakout'
+        ? 'breakout of first ' + params.breakout_candles + ' candle' + (params.breakout_candles === 1 ? '' : 's')
+        : 'Day Open close') +
       ' · Target ' + params.target_points + ' pts' +
       ' · Stop loss ' + params.sl_points + ' pts';
     $('chartNote').textContent = meta.chart_truncated
       ? 'Chart shows the latest ' + meta.chart_bars.toLocaleString('en-IN') + ' bars of ' + meta.bars_tested.toLocaleString('en-IN') + ' tested bars. Stats use the full range.'
       : 'Candles are ' + tf + ' bars. The orange line is the Day Open. L/S mark entries, X marks exits.';
+    const brkRow = $('breakoutRow');
+    if (brkRow) brkRow.classList.toggle('hidden', params.entry_mode !== 'candle_breakout');
 
     renderStats(data);
     renderCharts(data, params);
