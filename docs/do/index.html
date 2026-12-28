@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NIFTY 50 · Day Open (DO) Backtester</title>
+  <link rel="stylesheet" href="../static/style.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">D</div>
+      <div>
+        <h1>Day Open Backtester</h1>
+        <p>NIFTY 50 · 1-minute data · 2007–2026</p>
+      </div>
+    </div>
+
+    <form id="controls" autocomplete="off" novalidate>
+      <section class="control-group">
+        <h3>Data &amp; execution</h3>
+        <div class="row two">
+          <label>Timeframe
+            <select id="timeframe"></select>
+          </label>
+          <label>Direction
+            <select id="direction">
+              <option value="both">Long &amp; short</option>
+              <option value="long">Long only</option>
+              <option value="short">Short only</option>
+            </select>
+          </label>
+        </div>
+        <div class="row two">
+          <label>From
+            <input type="date" id="start" required>
+          </label>
+          <label>To
+            <input type="date" id="end" required>
+          </label>
+        </div>
+      </section>
+
+      <section class="control-group">
+        <h3>DO strategy</h3>
+        <p class="hint">Day Open is the open price of the first bar of each day. Long when a bar closes above Day Open. Short when a bar closes below Day Open. Entry fills at the next bar open. One trade per day. Exit at Target, Stop loss, or the last bar close of the same day.</p>
+        <div class="row two">
+          <label>Target (points)
+            <input type="number" id="target_points" step="any" min="0.0001" value="100">
+          </label>
+          <label>Stop loss (points)
+            <input type="number" id="sl_points" step="any" min="0.0001" value="50">
+          </label>
+        </div>
+      </section>
+
+      <section class="control-group">
+        <h3>Account</h3>
+        <div class="row two">
+          <label>Capital (₹)
+            <input type="number" id="capital" step="any" min="1" value="100000">
+          </label>
+          <label>Lots
+            <input type="number" id="qty" step="any" min="0.0001" value="1">
+          </label>
+        </div>
+        <div class="row two">
+          <label>Slippage (points / side)
+            <input type="number" id="slippage" step="any" min="0" value="0">
+          </label>
+        </div>
+        <p class="hint">Target and stop loss are in index points. Positions close at the day close. No trade carries to the next day.</p>
+      </section>
+
+      <div class="actions sticky-actions">
+        <button type="submit" id="runBtn" class="btn primary">Run backtest</button>
+        <button type="button" id="resetBtn" class="btn ghost">Reset</button>
+      </div>
+    </form>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h2 id="pageTitle">Day Open (DO) backtest dashboard</h2>
+        <p id="metaLine" class="muted">Loading data…</p>
+      </div>
+      <div class="topbar-right">
+        <span class="chip" id="dataChip">Data: loading</span>
+        <span class="chip accent" id="statusChip">Idle</span>
+      </div>
+    </header>
+
+    <div id="errorBox" class="banner error hidden" role="alert"></div>
+
+    <section id="statsGrid" class="stats-grid" aria-live="polite"></section>
+
+    <section class="card chart-card">
+      <div class="card-head">
+        <div>
+          <h2>Price &amp; Day Open</h2>
+          <p id="chartNote" class="muted small"></p>
+        </div>
+        <div class="legend" id="priceLegend"></div>
+      </div>
+      <div id="priceChart" class="chart price-chart"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Equity curve</h2>
+        <p class="muted small">Mark-to-market at bar close</p>
+      </div>
+      <div id="equityChart" class="chart small-chart"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>Trades</h2>
+          <p id="tradeCount" class="muted small"></p>
+        </div>
+        <div class="trade-tools">
+          <label>Sort trades
+            <select id="tradeSort">
+              <option value="newest">Newest first</option>
+              <option value="pnl_desc">P&amp;L: high to low</option>
+              <option value="pnl_asc">P&amp;L: low to high</option>
+              <option value="win_first">Winners first</option>
+              <option value="loss_first">Losers first</option>
+            </select>
+          </label>
+          <button type="button" id="downloadTrades" class="btn ghost small-btn" disabled>Download CSV</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="tradesTable">
+          <thead>
+          <tr>
+            <th>#</th>
+            <th>Side</th>
+            <th>Signal time</th>
+            <th>Entry time</th>
+            <th class="num">Entry</th>
+            <th class="num">Day Open</th>
+            <th>Exit time</th>
+            <th class="num">Exit</th>
+            <th class="num">Points</th>
+            <th class="num">P&amp;L (₹)</th>
+            <th class="num">Max in favour</th>
+            <th class="num">Max against</th>
+            <th class="num">Bars</th>
+            <th>Exit reason</th>
+          </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>Backtest uses NIFTY 50 spot 1-minute data (shared with the main app).</span>
+      <span>Runs fully in your browser · no server needed.</span>
+      <span>For research only. Not investment advice.</span>
+    </footer>
+  </main>
+</div>
+
+<script src="../static/vendor/lightweight-charts.standalone.production.js"></script>
+<script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
+<script src="engine.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
