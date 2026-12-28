@@ -253,6 +253,11 @@
 
       if (pos !== 0) {
         const long = pos === 1;
+        // Actual move after entry, from bar high/low, up to and including the exit bar.
+        const fav = long ? (h[i] - entryPrice) : (entryPrice - l[i]);
+        const adv = long ? (entryPrice - l[i]) : (h[i] - entryPrice);
+        if (fav > maxFav) maxFav = fav;
+        if (adv > maxAdv) maxAdv = adv;
         let exitPx = null, reason = null;
         if (long) {
           if (o[i] <= slPrice) { exitPx = o[i]; reason = 'stop_loss'; }
@@ -271,21 +276,11 @@
           }
         }
         if (exitPx !== null) {
-          const favExit = long ? (exitPx - entryPrice) : (entryPrice - exitPx);
-          const advExit = long ? (entryPrice - exitPx) : (exitPx - entryPrice);
-          if (favExit > maxFav) maxFav = favExit;
-          if (advExit > maxAdv) maxAdv = advExit;
           addTrade(i, closeEpoch[i], exitPx, reason);
           pos = 0; entryLotSize = 0; slPrice = 0; targetPrice = 0;
-        } else {
-          const fav = long ? (h[i] - entryPrice) : (entryPrice - l[i]);
-          const adv = long ? (entryPrice - l[i]) : (h[i] - entryPrice);
-          if (fav > maxFav) maxFav = fav;
-          if (adv > maxAdv) maxAdv = adv;
-          if (lastOfDay) {
-            addTrade(i, closeEpoch[i], c[i], 'day_close');
-            pos = 0; entryLotSize = 0; slPrice = 0; targetPrice = 0;
-          }
+        } else if (lastOfDay) {
+          addTrade(i, closeEpoch[i], c[i], 'day_close');
+          pos = 0; entryLotSize = 0; slPrice = 0; targetPrice = 0;
         }
       }
 
