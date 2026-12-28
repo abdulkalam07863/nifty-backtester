@@ -513,6 +513,8 @@
       const cells = [
         row.period,
         fmtPlain(row.open, 2), fmtPlain(row.high, 2), fmtPlain(row.low, 2), fmtPlain(row.close, 2),
+        row.up_points === undefined ? '—' : fmtPlain(row.up_points, 2),
+        row.down_points === undefined ? '—' : fmtPlain(row.down_points, 2),
         fmtPlain(row.range_points, 2), fmtPlain(row.range_pct, 2, '%'), String(row.days),
       ];
       cells.forEach((val, idx) => {
@@ -546,8 +548,14 @@
       const s = wrap.summary || {};
       per.textContent = last.period + ' · ' + last.days + ' day' + (last.days === 1 ? '' : 's');
       val.textContent = fmtPlain(last.range_points, 2, ' pts') + ' (' + fmtPlain(last.range_pct, 2, '%') + ')';
-      sub.textContent = 'High ' + fmtPlain(last.high, 2) + ' · Low ' + fmtPlain(last.low, 2) +
-        ' · Average ' + fmtPlain(s.avg_range, 2, ' pts') + ' (' + fmtPlain(s.avg_range_pct, 2, '%') + ')';
+      const up = last.up_points === undefined ? null : last.up_points;
+      const down = last.down_points === undefined ? null : last.down_points;
+      sub.textContent = 'Open ' + fmtPlain(last.open, 2) +
+        (up === null ? '' : ' · Up ' + fmtPlain(up, 2) + ' pts (' + fmtPlain(last.up_pct, 2, '%') + ')') +
+        (down === null ? '' : ' · Down ' + fmtPlain(down, 2) + ' pts (' + fmtPlain(last.down_pct, 2, '%') + ')') +
+        ' · High ' + fmtPlain(last.high, 2) + ' · Low ' + fmtPlain(last.low, 2) +
+        ' · Average ' + fmtPlain(s.avg_range, 2, ' pts') + ' (' + fmtPlain(s.avg_range_pct, 2, '%') + ')' +
+        (s.avg_up === undefined ? '' : ' · Avg up ' + fmtPlain(s.avg_up, 2) + ' · Avg down ' + fmtPlain(s.avg_down, 2));
     }
     const note = $('autoRangeNote');
     if (note) {

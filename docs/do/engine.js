@@ -501,11 +501,17 @@
 
     const rows = periods.map((p) => {
       const rangePts = p._rangeHigh - p._rangeLow;
+      const upPts = p.high - p.open;
+      const downPts = p.open - p.low;
       return {
         period: p.period, start: p.start, end: p.end,
         open: round2(p.open), high: round2(p.high), low: round2(p.low), close: round2(p.close),
         range_points: round2(rangePts),
         range_pct: roundN(p._rangeLow ? (rangePts / p._rangeLow) * 100 : 0, 2),
+        up_points: round2(upPts),
+        down_points: round2(downPts),
+        up_pct: roundN(p.open ? (upPts / p.open) * 100 : 0, 2),
+        down_pct: roundN(p.open ? (downPts / p.open) * 100 : 0, 2),
         days: p.bars,
       };
     });
@@ -530,6 +536,10 @@
         avg_range_pct: round2(pctSum / rows.length),
         max_range: maxRow.range_points, max_range_period: maxRow.period,
         min_range: minRow.range_points, min_range_period: minRow.period,
+        avg_up: round2(rows.reduce((a, b) => a + b.up_points, 0) / rows.length),
+        avg_down: round2(rows.reduce((a, b) => a + b.down_points, 0) / rows.length),
+        max_up: Math.max.apply(null, rows.map((x) => x.up_points)),
+        max_down: Math.max.apply(null, rows.map((x) => x.down_points)),
       },
       rows: rows,
     };

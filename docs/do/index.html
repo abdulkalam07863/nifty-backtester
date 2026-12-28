@@ -143,7 +143,7 @@
       <div class="card-head">
         <div>
           <h2>Nifty price range calculator</h2>
-          <p class="muted small">Actual high-to-low range for each day, week or month, from NIFTY 50 daily data. Use it to pick Target and Stop loss points.</p>
+          <p class="muted small">Actual high-to-low range for each day, week or month, from NIFTY 50 daily data. Up from open is open to high. Down from open is open to low. Use it to pick Target and Stop loss points.</p>
         </div>
       </div>
       <div id="autoRange" class="auto-range" aria-live="polite">
@@ -178,6 +178,8 @@
             <th class="num">High</th>
             <th class="num">Low</th>
             <th class="num">Close</th>
+            <th class="num">Up from open (pts)</th>
+            <th class="num">Down from open (pts)</th>
             <th class="num">Range (pts)</th>
             <th class="num">Range %</th>
             <th class="num">Days</th>
@@ -243,6 +245,6 @@
 <script src="../static/vendor/lightweight-charts.standalone.production.js"></script>
 <script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
 <script src="engine.js?v=5"></script>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

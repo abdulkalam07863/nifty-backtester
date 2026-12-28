@@ -110,12 +110,18 @@ def compute_ranges(rows):
         rng_rows = []
         for p in periods:
             pts = p['high'] - p['low']
+            up = p['high'] - p['open']
+            down = p['open'] - p['low']
             rng_rows.append({
                 'period': p['period'], 'start': p['start'], 'end': p['end'],
                 'open': _r2(p['open']), 'high': _r2(p['high']), 'low': _r2(p['low']),
                 'close': _r2(p['close']),
                 'range_points': _r2(pts),
                 'range_pct': _r2((pts / p['low']) * 100 if p['low'] else 0),
+                'up_points': _r2(up),
+                'down_points': _r2(down),
+                'up_pct': _r2((up / p['open']) * 100 if p['open'] else 0),
+                'down_pct': _r2((down / p['open']) * 100 if p['open'] else 0),
                 'days': p['days'],
             })
         ranges = sorted(x['range_points'] for x in rng_rows)
@@ -132,6 +138,10 @@ def compute_ranges(rows):
                 'avg_range_pct': _r2(sum(x['range_pct'] for x in rng_rows) / n),
                 'max_range': max_row['range_points'], 'max_range_period': max_row['period'],
                 'min_range': min_row['range_points'], 'min_range_period': min_row['period'],
+                'avg_up': _r2(sum(x['up_points'] for x in rng_rows) / n),
+                'avg_down': _r2(sum(x['down_points'] for x in rng_rows) / n),
+                'max_up': max(x['up_points'] for x in rng_rows),
+                'max_down': max(x['down_points'] for x in rng_rows),
             },
             'rows': rng_rows,
         }
