@@ -8,6 +8,7 @@
   let tradeSort = 'newest';
   let currentCharts = [];
   let currentObservers = [];
+  let lastRangeResult = null;
 
   const DEFAULT_PARAMS = {
     timeframe: '5m', direction: 'both',
@@ -484,14 +485,45 @@
     note.textContent = 'Calculating…';
     try {
       const res = await window.NiftyDoEngine.rangeReport({ start: start, end: end, group: group });
+      lastRangeResult = res;
+      const csvBtn = $('rangeCsvBtn');
+      if (csvBtn) csvBtn.disabled = false;
       renderRange(res);
     } catch (err) {
       note.textContent = err.message || String(err);
+      lastRangeResult = null;
+      const csvBtn = $('rangeCsvBtn');
+      if (csvBtn) csvBtn.disabled = true;
       const tbody = $('rangeTable').querySelector('tbody');
       tbody.innerHTML = '';
     } finally {
       btn.disabled = false;
     }
+  }
+
+  function downloadRangeCsv() {
+    if (!lastRangeResult || !lastRangeResult.rows || !lastRangeResult.rows.length) return;
+    const meta = lastRangeResult.meta;
+    const headers = ['period', 'start', 'end', 'open', 'high', 'low', 'close',
+      'up_from_open_points', 'up_from_open_pct', 'down_from_open_points', 'down_from_open_pct',
+      'range_points', 'range_pct', 'days'];
+    const rows = [headers.join(',')];
+    for (const r of lastRangeResult.rows) {
+      rows.push([
+        '"' + r.period + '"', r.start, r.end, r.open, r.high, r.low, r.close,
+        r.up_points, r.up_pct, r.down_points, r.down_pct,
+        r.range_points, r.range_pct, r.days,
+      ].join(','));
+    }
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'nifty_range_' + meta.group + '_' + meta.from + '_to_' + meta.to + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   }
 
   function renderRange(res) {
@@ -639,6 +671,7 @@
 
     if ($('rangeBtn')) {
       $('rangeBtn').addEventListener('click', runRange);
+      if ($('rangeCsvBtn')) $('rangeCsvBtn').addEventListener('click', downloadRangeCsv);
       $('rangeGroup').addEventListener('change', runRange);
       $('rangeStart').addEventListener('change', runRange);
       $('rangeEnd').addEventListener('change', runRange);
