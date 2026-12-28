@@ -12,6 +12,7 @@
   const DEFAULT_PARAMS = {
     timeframe: '5m', direction: 'both', exit_mode: 'signal', use_prev_candle: false,
     use_divergence: false, div_rsi_period: 14, div_pivot_width: 5,
+    div_sl_points: 0, div_target_points: 0,
     rsi_use1: true, rsi_tf1: '1D', rsi_period1: 14, rsi_long1: 50, rsi_short1: 50,
     rsi_use2: true, rsi_tf2: '240m', rsi_period2: 14, rsi_long2: 50, rsi_short2: 50,
     rsi_use3: true, rsi_tf3: '30m', rsi_period3: 14, rsi_long3: 50, rsi_short3: 50,
@@ -29,7 +30,7 @@
   };
 
   const FIELD_IDS = ['timeframe', 'direction', 'start', 'end', 'exit_mode', 'use_prev_candle',
-    'use_divergence', 'div_rsi_period', 'div_pivot_width'];
+    'use_divergence', 'div_rsi_period', 'div_pivot_width', 'div_sl_points', 'div_target_points'];
   for (let i = 1; i <= 5; i++) {
     FIELD_IDS.push('rsi_use' + i, 'rsi_tf' + i, 'rsi_period' + i, 'rsi_long' + i, 'rsi_short' + i);
     FIELD_IDS.push('ema_use' + i, 'ema_tf' + i, 'ema_period' + i);
@@ -41,7 +42,7 @@
     'rsi_period3', 'rsi_long3', 'rsi_short3', 'rsi_period4', 'rsi_long4', 'rsi_short4',
     'rsi_period5', 'rsi_long5', 'rsi_short5',
     'ema_period1', 'ema_period2', 'ema_period3', 'ema_period4', 'ema_period5',
-    'div_rsi_period', 'div_pivot_width',
+    'div_rsi_period', 'div_pivot_width', 'div_sl_points', 'div_target_points',
     'capital', 'qty', 'slippage', 'sl_points', 'target_points', 'atr_trail_period', 'atr_trail_mult']);
   const BOOLS = new Set(['rsi_use1', 'rsi_use2', 'rsi_use3', 'rsi_use4', 'rsi_use5',
     'ema_use1', 'ema_use2', 'ema_use3', 'ema_use4', 'ema_use5', 'use_sl', 'use_target', 'use_prev_candle', 'use_divergence']);
@@ -154,6 +155,8 @@
     const divOn = !!($('use_divergence') && $('use_divergence').checked);
     if ($('div_rsi_period')) $('div_rsi_period').disabled = !divOn;
     if ($('div_pivot_width')) $('div_pivot_width').disabled = !divOn;
+    if ($('div_sl_points')) $('div_sl_points').disabled = !divOn;
+    if ($('div_target_points')) $('div_target_points').disabled = !divOn;
     const atrOn = !!($('exit_mode') && $('exit_mode').value === 'atr_trail');
     if ($('atr_trail_period')) $('atr_trail_period').disabled = !atrOn;
     if ($('atr_trail_mult')) $('atr_trail_mult').disabled = !atrOn;
@@ -194,6 +197,8 @@
     if (p.slippage < 0) return 'Slippage cannot be negative.';
     if (p.div_rsi_period < 2 || p.div_rsi_period > 100) return 'Divergence RSI period must be between 2 and 100.';
     if (p.div_pivot_width < 1 || p.div_pivot_width > 50) return 'Divergence pivot width must be between 1 and 50.';
+    if (p.div_sl_points < 0 || p.div_sl_points > 100000) return 'Divergence stop loss must be between 0 and 100000.';
+    if (p.div_target_points < 0 || p.div_target_points > 100000) return 'Divergence target must be between 0 and 100000.';
     let any = !!p.use_prev_candle || !!p.use_divergence;
     for (let i = 1; i <= 5; i++) {
       if (p['rsi_use' + i] || p['ema_use' + i]) any = true;
@@ -611,7 +616,9 @@
       ' · EMA ' + (emaParts.length ? emaParts.join(' > ') : 'off') +
       ' · Exit ' + (params.exit_mode === 'atr_trail' ? 'ATR trailing' : 'signal exit') +
       (params.use_prev_candle ? ' · Prev candle H/L filter on' : '') +
-      (params.use_divergence ? ' · RSI divergence on (RSI ' + params.div_rsi_period + ', pivot ' + params.div_pivot_width + ')' : '');
+      (params.use_divergence ? ' · RSI divergence on (RSI ' + params.div_rsi_period + ', pivot ' + params.div_pivot_width +
+        (params.div_sl_points > 0 ? ', SL ' + params.div_sl_points : '') +
+        (params.div_target_points > 0 ? ', target ' + params.div_target_points : '') + ')' : '');
 
     let chartNote = meta.chart_truncated
       ? 'Chart shows the latest ' + meta.chart_bars.toLocaleString('en-IN') + ' bars of ' + meta.bars_tested.toLocaleString('en-IN') + ' tested bars. Stats use the full range.'

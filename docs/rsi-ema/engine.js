@@ -29,6 +29,7 @@
     capital: 100000, qty: 1, slippage: 0,
     use_sl: false, sl_points: 50,
     use_target: false, target_points: 100,
+    div_sl_points: 0, div_target_points: 0,
     atr_trail_period: 14, atr_trail_mult: 2,
   };
 
@@ -359,6 +360,8 @@
     p.use_target = asBool(p.use_target);
     p.sl_points = asNum(p.sl_points, 'Stop loss (points)', 0.0001, 100000);
     p.target_points = asNum(p.target_points, 'Target (points)', 0.0001, 100000);
+    p.div_sl_points = asNum(p.div_sl_points, 'Divergence stop loss (points)', 0, 100000);
+    p.div_target_points = asNum(p.div_target_points, 'Divergence target (points)', 0, 100000);
     p.atr_trail_period = asInt(p.atr_trail_period, 'ATR trail period', 1, 200);
     p.atr_trail_mult = asNum(p.atr_trail_mult, 'ATR trail multiplier', 0.05, 50);
     p.use_prev_candle = asBool(p.use_prev_candle);
@@ -532,10 +535,14 @@
     const capital = p.capital;
     const qty = p.qty;
     const slip = p.slippage;
-    const useSl = p.use_sl;
-    const useTarget = p.use_target;
-    const slPoints = p.sl_points;
-    const targetPoints = p.target_points;
+    let useSl = p.use_sl;
+    let useTarget = p.use_target;
+    let slPoints = p.sl_points;
+    let targetPoints = p.target_points;
+    if (p.use_divergence) {
+      if (Number(p.div_sl_points) > 0) { useSl = true; slPoints = Number(p.div_sl_points); }
+      if (Number(p.div_target_points) > 0) { useTarget = true; targetPoints = Number(p.div_target_points); }
+    }
 
     const equity = new Float64Array(n);
     const trades = [];

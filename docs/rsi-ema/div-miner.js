@@ -166,10 +166,12 @@
       p['rsi_use' + i] = false;
       p['ema_use' + i] = false;
     }
-    p.use_sl = c.sl > 0;
-    p.sl_points = c.sl > 0 ? c.sl : (Number(base.sl_points) > 0 ? Number(base.sl_points) : 50);
-    p.use_target = c.tgt > 0;
-    p.target_points = c.tgt > 0 ? c.tgt : (Number(base.target_points) > 0 ? Number(base.target_points) : 100);
+    p.use_sl = false;
+    p.sl_points = Number(base.sl_points) > 0 ? Number(base.sl_points) : 50;
+    p.use_target = false;
+    p.target_points = Number(base.target_points) > 0 ? Number(base.target_points) : 100;
+    p.div_sl_points = c.sl > 0 ? c.sl : 0;
+    p.div_target_points = c.tgt > 0 ? c.tgt : 0;
     p.atr_trail_period = c.atrPeriod;
     p.atr_trail_mult = c.atrMult;
     return p;

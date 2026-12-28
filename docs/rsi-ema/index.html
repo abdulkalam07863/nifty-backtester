@@ -216,7 +216,15 @@
             <input type="number" id="div_pivot_width" step="1" min="1" max="50" value="5" disabled>
           </label>
         </div>
-        <p class="hint">Uses the backtest timeframe. Bullish divergence: price makes a lower low, RSI makes a higher low. Bearish divergence: price makes a higher high, RSI makes a lower high. Pivot width is the number of bars on each side. Entries use the confirmation bar close. Other enabled filters control the exit. If only divergence is on, an opposite divergence closes the trade.</p>
+        <div class="row two">
+          <label>Divergence stop loss (points)
+            <input type="number" id="div_sl_points" step="any" min="0" value="0" disabled>
+          </label>
+          <label>Divergence target (points)
+            <input type="number" id="div_target_points" step="any" min="0" value="0" disabled>
+          </label>
+        </div>
+        <p class="hint">Divergence-only stop loss and target in index points. 0 = off. Used when RSI divergence is on. Uses the backtest timeframe. Bullish divergence: price makes a lower low, RSI makes a higher low. Bearish divergence: price makes a higher high, RSI makes a lower high. Pivot width is the number of bars on each side. Entries use the confirmation bar close. Other enabled filters control the exit. If only divergence is on, an opposite divergence closes the trade.</p>
       </section>
 
       <section class="control-group">
@@ -560,8 +568,8 @@
 
 <script src="../static/vendor/lightweight-charts.standalone.production.js"></script>
 <script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
-<script src="engine.js?v=5"></script>
-<script src="app.js?v=6"></script>
+<script src="engine.js?v=6"></script>
+<script src="app.js?v=7"></script>
 <script src="div-miner.js?v=4"></script>
 </body>
 </html>
