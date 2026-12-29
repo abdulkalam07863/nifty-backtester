@@ -707,7 +707,7 @@
     $('pageTitle').textContent = 'NIFTY 50 · ' + tf + ' RSI + EMA backtest';
 
     const rsiParts = [];
-    const emaParts = [];
+    const emaSlots = [];
     for (let i = 1; i <= 5; i++) {
       if (params['rsi_use' + i]) {
         const op = params['rsi_op' + i] || '>';
@@ -717,14 +717,23 @@
       }
       if (params['ema_use' + i]) {
         const op = params['ema_op' + i] || '>';
-        emaParts.push(tfLabel(params['ema_tf' + i]) + ':' + params['ema_period' + i] + ' (' + op + ')');
+        emaSlots.push({ tf: params['ema_tf' + i], period: params['ema_period' + i], op: op });
       }
+    }
+    let emaDesc = 'off';
+    if (emaSlots.length) {
+      const chain = ['close'];
+      emaSlots.forEach((s, idx) => {
+        chain.push(s.op);
+        chain.push('EMA' + (idx + 1) + '(' + tfLabel(s.tf) + ':' + s.period + ')');
+      });
+      emaDesc = chain.join(' ');
     }
     $('metaLine').textContent =
       'Tested ' + meta.bars_tested.toLocaleString('en-IN') + ' bars from ' + meta.first_bar +
       ' to ' + meta.last_bar +
       ' · RSI ' + (rsiParts.length ? rsiParts.join(' + ') : 'off') +
-      ' · EMA ' + (emaParts.length ? emaParts.join(' > ') : 'off') +
+      ' · EMA ' + emaDesc +
       ' · Exit ' + (params.exit_mode === 'atr_trail' ? 'ATR trailing' : 'signal exit') +
       (params.use_prev_candle ? ' · Prev candle H/L filter on' : '');
 

@@ -61,7 +61,7 @@
         <div class="filter-block">
           <label class="toggle"><input type="checkbox" id="no_overnight_carry"><span>No overnight carry (exit at day close)</span></label>
         </div>
-        <p class="hint">Signals use the bar close. Orders fill at the next bar open. Long: all enabled RSI filters are above their long levels, and enabled EMAs are stacked EMA 1 &gt; EMA 2 &gt; ... with close above EMA 1. Short is the reverse. Higher-timeframe values are used only after their candle closes. When Previous candle H/L filter is on, long also needs close above the previous candle high, and short needs close below the previous candle low.</p>
+        <p class="hint">Signals use the bar close. Orders fill at the next bar open. Long: all enabled RSI filters agree by their operator; enabled EMAs follow each slot's operator (each slot can use &gt; or &lt;): close op EMA 1 op EMA 2 ... . Short is the reverse of each operator. Higher-timeframe values are used only after their candle closes. When Previous candle H/L filter is on, long also needs close above the previous candle high, and short needs close below the previous candle low.</p>
       </section>
 
       <section class="control-group">
@@ -246,7 +246,7 @@
 
       <section class="control-group">
         <h3>EMAs (up to 5, adjustable timeframes)</h3>
-        <p class="hint">Each EMA has an operator (&gt; or &lt;). Long needs close on the long side of EMA 1 and each enabled EMA in order (EMA 1 &gt; EMA 2 &gt; ... for &gt;). Short is the reverse. Set each EMA on any timeframe.</p>
+        <p class="hint">Each EMA has an operator (&gt; or &lt;). Long: close on the long side of EMA 1 by EMA 1's operator, then EMA 1 vs EMA 2 by EMA 2's operator, and so on. Short is the reverse of each operator. Set each EMA on any timeframe.</p>
 
         <div class="filter-block">
           <label class="toggle"><input type="checkbox" id="ema_use1" ><span>EMA 1 (fastest)</span></label>
@@ -572,6 +572,6 @@
 <script src="../static/vendor/lightweight-charts.standalone.production.js"></script>
 <script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
 <script src="engine.js?v=13"></script>
-<script src="app.js?v=15"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>
