@@ -421,6 +421,16 @@
           <button type="button" id="divMineStopBtn" class="btn ghost" disabled>Stop</button>
         </div>
         <p id="divMineStatus" class="hint" aria-live="polite"></p>
+        <div class="archive-box">
+          <label>GitHub token for strategy archive (optional)
+            <input type="password" id="divMineGhToken" placeholder="github_pat_…" autocomplete="off">
+          </label>
+          <div class="actions">
+            <button type="button" id="divMineGhTokenSave" class="btn ghost small-btn">Save GitHub token</button>
+          </div>
+          <p class="hint">Every saved strategy, with all its trades, is copied to the <code>miner-data</code> branch of this repository. Old sets stay there even after the browser list drops or clears them. Use a fine-grained token for this repository with Contents read and write. The token stays in your browser only. This repository is public, so the archive is public. Clear the field and press Save to turn the archive off.</p>
+          <p id="divMineArchiveStatus" class="hint" aria-live="polite"></p>
+        </div>
       </section>
 
       <div class="actions sticky-actions">
@@ -480,19 +490,22 @@
           <h2>Trade timings</h2>
           <p id="timingSummary" class="muted small"></p>
         </div>
+        <div class="actions" style="margin-top:0">
+          <button type="button" id="downloadTiming" class="btn ghost small-btn" disabled>Download CSV</button>
+        </div>
       </div>
       <div class="table-wrap">
         <table id="timingTable">
           <thead>
           <tr>
-            <th>Entry time</th>
-            <th class="num">Trades</th>
-            <th class="num">Wins</th>
-            <th class="num">Losses</th>
-            <th class="num">Win %</th>
-            <th class="num">Net points</th>
-            <th class="num">Avg points</th>
-            <th class="num">Net P&amp;L (₹)</th>
+            <th class="sortable" data-sort="time" data-label="Entry time">Entry time</th>
+            <th class="num sortable" data-sort="trades" data-label="Trades">Trades</th>
+            <th class="num sortable" data-sort="wins" data-label="Wins">Wins</th>
+            <th class="num sortable" data-sort="losses" data-label="Losses">Losses</th>
+            <th class="num sortable" data-sort="win_rate" data-label="Win %">Win %</th>
+            <th class="num sortable" data-sort="net_points" data-label="Net points">Net points</th>
+            <th class="num sortable" data-sort="avg_points" data-label="Avg points">Avg points</th>
+            <th class="num sortable" data-sort="net_pnl" data-label="Net P&amp;L (₹)">Net P&amp;L (₹)</th>
           </tr>
           </thead>
           <tbody></tbody>
@@ -611,7 +624,7 @@
 <script src="../static/vendor/lightweight-charts.standalone.production.js"></script>
 <script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
 <script src="engine.js?v=9"></script>
-<script src="app.js?v=10"></script>
-  <script src="div-miner.js?v=11"></script>
+<script src="app.js?v=11"></script>
+  <script src="div-miner.js?v=12"></script>
 </body>
 </html>

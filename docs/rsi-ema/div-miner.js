@@ -3,12 +3,21 @@
  * checked timeframes: random search, scan losing trades of saved sets, set stop
  * and target from those losses, then refine every parameter. It keeps running
  * until the user presses Stop. Saved sets stay in localStorage.
+ * When a GitHub token is set, every saved set with all its trades is also
+ * copied to the miner-data branch of the repo, so no strategy data is lost.
  */
 (function () {
   'use strict';
 
   const $ = (id) => document.getElementById(id);
   const STORE_KEY = 'niftyDivMiner.v1';
+  const GH_OWNER = 'abdulkalam07863';
+  const GH_REPO = 'nifty-backtester';
+  const GH_BRANCH = 'miner-data';
+  const GH_DIR = 'docs/rsi-ema/data/strategies';
+  const GH_TOKEN_KEY = 'niftyDivMiner.ghToken';
+  const GH_PENDING_KEY = 'niftyDivMiner.ghPending';
+  const GH_INDEX_CACHE_KEY = 'niftyDivMiner.ghIndex';
   const ALL_TFS = ['1m', '2m', '3m', '5m', '10m', '15m', '30m', '60m', '1D'];
   const RF_MIN = 1.1;
   const MAX_PER_TF = 5;
@@ -45,6 +54,13 @@
   let renderPending = false;
   let sortKey = 'tf';
   let sortDir = 'asc';
+  let ghToken = '';
+  let archiveIndex = {};
+  let archiveQueue = [];
+  let archiveBusy = false;
+  let archiveTimer = null;
+  let archiveError = '';
+  let archiveBranchOk = false;
 
   // ------------------------------------------------------------ helpers
   function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
@@ -86,25 +102,30 @@
     return false;
   }
   // Remove sets that wiped the account and copies with the same trade result.
+  // Remove sets that wiped the account and copies with the same trade result.
+  // Dropped sets go to the GitHub archive first.
   function cleanSaved() {
     const list = saved.slice().sort((a, b) => scoreOfEntry(b) - scoreOfEntry(a));
     const seen = new Set();
     const keep = [];
+    const drop = [];
     for (const e of list) {
-      if (!e || !e.tf || !e.stats || isRuined(e.stats)) continue;
+      if (!e || !e.tf || !e.stats || isRuined(e.stats)) { if (e) drop.push(e); continue; }
       const key = e.tf + '::' + resultSigOf(e);
-      if (seen.has(key)) continue;
+      if (seen.has(key)) { drop.push(e); continue; }
       seen.add(key);
       keep.push(e);
     }
     if (keep.length > MAX_TOTAL) {
       keep.sort((a, b) => scoreOfEntry(b) - scoreOfEntry(a));
+      for (const e of keep.slice(MAX_TOTAL)) drop.push(e);
       keep.length = MAX_TOTAL;
     }
     if (keep.length !== saved.length) {
       saved = keep;
       persist();
     }
+    drop.forEach(enqueueArchive);
   }
   function loadSaved() {
     try {
@@ -116,6 +137,256 @@
   }
   function persist() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(saved)); } catch (e) { /* ignore */ }
+  }
+
+  // ------------------------------------------------------------ GitHub archive
+  // Every saved set, with its full trade list, goes to one JSON file on the
+  // miner-data branch. Files are only added or updated, never deleted.
+  function archiveFileFor(e) {
+    return GH_DIR + '/' + e.tf + '/' + String(e.id).replace(/[^A-Za-z0-9._-]+/g, '_') + '.json';
+  }
+  function b64Utf8(text) {
+    const bytes = new TextEncoder().encode(text);
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(bin);
+  }
+  function archiveMeta(e) {
+    const s = e.stats || {};
+    return {
+      file: archiveFileFor(e), tf: e.tf, ts: e.ts || Date.now(),
+      resultSig: resultSigOf(e), trades: Number(s.trades) || 0,
+      return_pct: s.return_pct, net_pnl: s.net_pnl,
+      archived_at: new Date().toISOString(),
+    };
+  }
+  function persistArchiveQueue() {
+    try { localStorage.setItem(GH_PENDING_KEY, JSON.stringify(archiveQueue)); } catch (e) { /* ignore */ }
+  }
+  function persistArchiveCache() {
+    try { localStorage.setItem(GH_INDEX_CACHE_KEY, JSON.stringify({ strategies: archiveIndex })); } catch (e) { /* ignore */ }
+  }
+  function setArchiveStatus() {
+    const el = $('divMineArchiveStatus');
+    if (!el) return;
+    const n = Object.keys(archiveIndex).length;
+    if (!ghToken) {
+      el.textContent = 'GitHub archive is off. Paste a token to save every strategy with its trades.';
+    } else if (archiveBusy) {
+      el.textContent = 'Saving to GitHub archive… ' + n + ' saved · ' + archiveQueue.length + ' waiting.';
+    } else if (archiveError) {
+      el.textContent = 'GitHub archive error: ' + archiveError + ' · ' + n + ' saved · ' +
+        archiveQueue.length + ' waiting.';
+    } else {
+      el.textContent = 'GitHub archive on (' + GH_BRANCH + ' branch): ' + n + ' strategies saved with trades' +
+        (archiveQueue.length ? ' · ' + archiveQueue.length + ' waiting' : '') + '.';
+    }
+  }
+  function loadArchiveState() {
+    try { ghToken = localStorage.getItem(GH_TOKEN_KEY) || ''; } catch (e) { ghToken = ''; }
+    try {
+      const raw = localStorage.getItem(GH_INDEX_CACHE_KEY);
+      const o = raw ? JSON.parse(raw) : null;
+      archiveIndex = (o && o.strategies && typeof o.strategies === 'object') ? o.strategies : {};
+    } catch (e) { archiveIndex = {}; }
+    try {
+      const raw = localStorage.getItem(GH_PENDING_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      archiveQueue = Array.isArray(arr) ? arr : [];
+    } catch (e) { archiveQueue = []; }
+  }
+  async function ghRequest(method, path, body) {
+    const res = await fetch('https://api.github.com' + path, {
+      method: method,
+      headers: {
+        'Authorization': 'Bearer ' + ghToken,
+        'Accept': 'application/vnd.github+json',
+        'Content-Type': 'application/json',
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    let data = null;
+    try { data = await res.json(); } catch (e) { data = null; }
+    return { ok: res.ok, status: res.status, data: data };
+  }
+  async function ghEnsureBranch() {
+    if (archiveBranchOk) return true;
+    const base = '/repos/' + GH_OWNER + '/' + GH_REPO;
+    const chk = await ghRequest('GET', base + '/git/ref/heads/' + GH_BRANCH);
+    if (chk.ok) { archiveBranchOk = true; return true; }
+    if (chk.status === 401 || chk.status === 403) {
+      const msg = chk.data && chk.data.message ? chk.data.message : 'token rejected';
+      throw new Error('GitHub ' + chk.status + ': ' + msg);
+    }
+    const main = await ghRequest('GET', base + '/git/ref/heads/main');
+    if (!main.ok || !main.data || !main.data.object) return false;
+    const made = await ghRequest('POST', base + '/git/refs', {
+      ref: 'refs/heads/' + GH_BRANCH, sha: main.data.object.sha,
+    });
+    if (!made.ok && made.status !== 422) return false;
+    archiveBranchOk = true;
+    return true;
+  }
+  async function ghFileSha(path) {
+    const r = await ghRequest('GET', '/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/' + path +
+      '?ref=' + encodeURIComponent(GH_BRANCH));
+    if (r.ok && r.data && r.data.sha) return r.data.sha;
+    return null;
+  }
+  async function ghPutFile(path, contentObj, message, sha) {
+    const body = {
+      message: message, content: b64Utf8(JSON.stringify(contentObj, null, 2)), branch: GH_BRANCH,
+    };
+    if (sha) body.sha = sha;
+    const r = await ghRequest('PUT', '/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/' + path, body);
+    if (!r.ok) {
+      const msg = r.data && r.data.message ? r.data.message : 'request failed';
+      throw new Error('GitHub ' + r.status + ': ' + msg);
+    }
+    return r.data;
+  }
+  async function refreshArchiveFromRemote() {
+    const url = 'https://raw.githubusercontent.com/' + GH_OWNER + '/' + GH_REPO + '/' +
+      GH_BRANCH + '/' + GH_DIR + '/index.json?t=' + Date.now();
+    try {
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) return;
+      const doc = await res.json();
+      if (doc && doc.strategies && typeof doc.strategies === 'object') {
+        archiveIndex = doc.strategies;
+        persistArchiveCache();
+      }
+    } catch (e) { /* keep the local cache */ }
+  }
+  // Old sets do not store trades. Re-run them once so the archive has them.
+  async function prepareArchiveEntry(e) {
+    const out = JSON.parse(JSON.stringify(e));
+    if ((!out.trades || !out.trades.length) && out.params && window.NiftyRsiEmaEngine) {
+      try {
+        const r = await window.NiftyRsiEmaEngine.run(out.params);
+        if (r && r.trades && r.trades.length) out.trades = r.trades;
+        if ((!out.timing || !out.timing.best) && r) {
+          const timing = timingBestWorst(r.trades || []);
+          if (timing) out.timing = timing;
+        }
+      } catch (err) { /* keep the entry as it is */ }
+    }
+    return out;
+  }
+  function enqueueArchive(e) {
+    if (!ghToken || !e || !e.id || !e.tf || !e.stats) return;
+    const prev = archiveIndex[e.id];
+    if (prev && prev.resultSig === resultSigOf(e)) return;
+    if (!archiveQueue.some((q) => q.id === e.id)) {
+      archiveQueue.push(e);
+      persistArchiveQueue();
+    }
+    setArchiveStatus();
+    if (archiveTimer) clearTimeout(archiveTimer);
+    archiveTimer = setTimeout(flushArchive, 1500);
+  }
+  function enqueueAllSaved() {
+    if (!ghToken) return;
+    saved.slice().forEach(enqueueArchive);
+  }
+  async function saveArchiveIndex() {
+    const path = GH_DIR + '/index.json';
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const sha = await ghFileSha(path);
+      if (attempt > 0) {
+        // Another writer changed the index. Merge its entries before the retry.
+        try {
+          const url = 'https://raw.githubusercontent.com/' + GH_OWNER + '/' + GH_REPO + '/' +
+            GH_BRANCH + '/' + path + '?t=' + Date.now();
+          const res = await fetch(url, { cache: 'no-store' });
+          if (res.ok) {
+            const doc = await res.json();
+            if (doc && doc.strategies && typeof doc.strategies === 'object') {
+              for (const id of Object.keys(doc.strategies)) {
+                if (!archiveIndex[id]) archiveIndex[id] = doc.strategies[id];
+              }
+            }
+          }
+        } catch (e) { /* ignore */ }
+      }
+      const doc = {
+        version: 1, updated: new Date().toISOString(),
+        strategies: archiveIndex,
+      };
+      try {
+        await ghPutFile(path, doc, 'Update mined strategy archive index (' +
+          Object.keys(archiveIndex).length + ' strategies)', sha);
+        return;
+      } catch (err) {
+        if (attempt === 2) throw err;
+      }
+    }
+  }
+  async function flushArchive() {
+    if (archiveBusy || !ghToken || !archiveQueue.length) { setArchiveStatus(); return; }
+    if (!window.NiftyRsiEmaEngine) return;
+    archiveBusy = true;
+    archiveError = '';
+    setArchiveStatus();
+    try {
+      if (!(await ghEnsureBranch())) {
+        throw new Error('could not open the ' + GH_BRANCH + ' branch');
+      }
+      const batch = archiveQueue.slice();
+      let indexChanged = false;
+      for (const orig of batch) {
+        try {
+          const e = await prepareArchiveEntry(orig);
+          const path = archiveFileFor(e);
+          const meta = archiveMeta(e);
+          const prev = archiveIndex[e.id];
+          const sha = await ghFileSha(path);
+          if (!(sha && prev && prev.resultSig === meta.resultSig)) {
+            await ghPutFile(path, e, 'Save mined strategy ' + e.tf + ' (' +
+              (Number(e.stats && e.stats.trades) || 0) + ' trades)', sha);
+          }
+          archiveIndex[e.id] = meta;
+          indexChanged = true;
+          archiveQueue = archiveQueue.filter((q) => q.id !== orig.id || q.ts !== orig.ts);
+          persistArchiveQueue();
+          persistArchiveCache();
+        } catch (err) {
+          archiveError = err && err.message ? err.message : String(err);
+          break; // keep this and the rest in the queue for the next try
+        }
+        setArchiveStatus();
+      }
+      if (indexChanged) await saveArchiveIndex();
+    } catch (err) {
+      archiveError = err && err.message ? err.message : String(err);
+    } finally {
+      archiveBusy = false;
+    }
+    setArchiveStatus();
+    // A save that arrives while busy, or a failed upload, is not lost.
+    if (archiveQueue.length) {
+      if (archiveTimer) clearTimeout(archiveTimer);
+      archiveTimer = setTimeout(flushArchive, archiveError ? 60000 : 1500);
+    }
+  }
+  async function saveGhToken() {
+    const el = $('divMineGhToken');
+    const val = el ? String(el.value || '').trim() : '';
+    ghToken = val;
+    try {
+      if (val) localStorage.setItem(GH_TOKEN_KEY, val);
+      else localStorage.removeItem(GH_TOKEN_KEY);
+    } catch (e) { /* ignore */ }
+    archiveBranchOk = false;
+    archiveError = '';
+    if (archiveTimer) { clearTimeout(archiveTimer); archiveTimer = null; }
+    setArchiveStatus();
+    if (!val) return;
+    await refreshArchiveFromRemote();
+    enqueueAllSaved();
+    flushArchive();
   }
 
   // ------------------------------------------------------------ genome
@@ -307,16 +578,20 @@
     let changed = false;
     const list = saved.slice();
     for (const e of list) {
-      if (e.timing && e.timing.best) continue;
+      const noTrades = !e.trades || !e.trades.length;
+      if (e.timing && e.timing.best && !noTrades) continue;
       if (!e.params) continue;
       try {
         const r = await window.NiftyRsiEmaEngine.run(e.params);
+        if (r && r.trades && r.trades.length) { e.trades = r.trades; changed = true; }
         const timing = timingBestWorst(r && r.trades);
-        if (timing) { e.timing = timing; changed = true; renderSaved(); }
+        if (timing) { e.timing = timing; changed = true; }
+        if (changed) renderSaved();
       } catch (err) { /* skip this set */ }
       await yieldUi();
     }
     if (changed) persist();
+    if (ghToken) { enqueueAllSaved(); flushArchive(); }
   }
 
   function refineInfo(parentSummary, oldStats, oldParams, newStats, newParams) {
@@ -345,12 +620,14 @@
       .sort((a, b) => scoreOfEntry(b) - scoreOfEntry(a));
     if (mine.length <= MAX_PER_TF) return;
     const keep = new Set(mine.slice(0, MAX_PER_TF).map((e) => e.id));
+    saved.filter((e) => e.tf === tf && !keep.has(e.id)).forEach(enqueueArchive);
     saved = saved.filter((e) => e.tf !== tf || keep.has(e.id));
   }
 
   function pruneGlobal() {
     if (saved.length <= MAX_TOTAL) return;
     saved.sort((a, b) => scoreOfEntry(b) - scoreOfEntry(a));
+    saved.slice(MAX_TOTAL).forEach(enqueueArchive);
     saved = saved.slice(0, MAX_TOTAL);
   }
 
@@ -361,6 +638,7 @@
     const dupIdx = saved.findIndex((x) => x.id !== id && x.tf === cand.tf && resultSigOf(x) === resultSig);
     if (dupIdx >= 0) {
       if (cand.score <= scoreOfEntry(saved[dupIdx])) return false;
+      enqueueArchive(saved[dupIdx]);
       saved.splice(dupIdx, 1);
     }
     const entry = {
@@ -368,6 +646,7 @@
       genome: cand.genome, params: cand.params,
       summary: summarize(cand.genome, cand.tf),
       stats: pickStats(cand.stats), resultSig: resultSig,
+      trades: cand.trades || [],
     };
     if (cand.refine) entry.refine = cand.refine;
     const timing = timingBestWorst(cand.trades);
@@ -379,6 +658,7 @@
     } else {
       saved.push(entry);
     }
+    enqueueArchive(entry);
     pruneTf(cand.tf);
     pruneGlobal();
     persist();
@@ -944,8 +1224,19 @@
   // ------------------------------------------------------------ init
   function init() {
     if (!$('divMineStartBtn')) return;
+    loadArchiveState();
+    if ($('divMineGhToken')) $('divMineGhToken').value = ghToken;
     loadSaved();
     renderSaved();
+    setArchiveStatus();
+    if (ghToken) {
+      refreshArchiveFromRemote().then(() => {
+        setArchiveStatus();
+        enqueueAllSaved();
+        flushArchive();
+      });
+    }
+    if ($('divMineGhTokenSave')) $('divMineGhTokenSave').addEventListener('click', saveGhToken);
     backfillTiming();
     $('divMineStartBtn').addEventListener('click', runLoop);
     $('divMineStopBtn').addEventListener('click', stop);
@@ -966,7 +1257,8 @@
       $('divMineClearBtn').addEventListener('click', () => {
         if (!saved.length) return;
         if (typeof window.confirm === 'function' &&
-            !window.confirm('Remove all ' + saved.length + ' saved divergence sets?')) return;
+            !window.confirm('Remove all ' + saved.length + ' saved divergence sets from this browser? ' +
+              'The GitHub archive is not changed.')) return;
         saved = [];
         persist();
         renderSaved();

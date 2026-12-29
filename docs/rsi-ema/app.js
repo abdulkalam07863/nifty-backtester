@@ -6,6 +6,7 @@
   let config = null;
   let lastResult = null;
   let tradeSort = 'newest';
+  let timingSort = { key: 'net_points', dir: 'desc' };
   let currentCharts = [];
   let currentObservers = [];
 
@@ -443,13 +444,37 @@
     return list;
   }
 
+  function sortedTiming(list) {
+    const key = timingSort.key;
+    const dir = timingSort.dir === 'asc' ? 1 : -1;
+    const out = list.slice();
+    out.sort((a, b) => {
+      let d;
+      if (key === 'time') d = String(a.time).localeCompare(String(b.time));
+      else d = (Number(a[key]) || 0) - (Number(b[key]) || 0);
+      return (d * dir) || (b.net_points - a.net_points) || (b.trades - a.trades);
+    });
+    return out;
+  }
+
+  function updateTimingSortIndicators() {
+    document.querySelectorAll('#timingTable thead th.sortable').forEach((th) => {
+      const base = th.getAttribute('data-label') || th.textContent.replace(/[▲▼]$/, '').trim();
+      const key = th.getAttribute('data-sort');
+      th.textContent = base + (key === timingSort.key ? (timingSort.dir === 'asc' ? ' ▲' : ' ▼') : '');
+    });
+  }
+
   function renderTiming(data) {
     const tbody = $('timingTable') && $('timingTable').querySelector('tbody');
     const summary = $('timingSummary');
     if (!tbody) return;
     tbody.innerHTML = '';
-    const list = timingStats(data.trades || []);
-    if (!list.length) {
+    const all = timingStats(data.trades || []);
+    const list = sortedTiming(all);
+    if ($('downloadTiming')) $('downloadTiming').disabled = all.length === 0;
+    updateTimingSortIndicators();
+    if (!all.length) {
       if (summary) summary.textContent = 'No trades to group by timing.';
       const tr = document.createElement('tr');
       const td = document.createElement('td');
@@ -458,8 +483,8 @@
       tr.appendChild(td); tbody.appendChild(tr);
       return;
     }
-    const best = list[0];
-    const worst = list.length > 1 ? list[list.length - 1] : null;
+    const best = all[0];
+    const worst = all.length > 1 ? all[all.length - 1] : null;
     if (summary) {
       summary.textContent = 'Best timing: ' + best.time + ' (' + fmtNum(best.net_points, 1, ' pts') +
         ', ' + fmtPlain(best.win_rate, 1) + '% win, ' + best.trades + ' trades)' +
@@ -467,17 +492,19 @@
           ', ' + fmtPlain(worst.win_rate, 1) + '% win, ' + worst.trades + ' trades)' : '');
     }
     const frag = document.createDocumentFragment();
-    list.forEach((g, idx) => {
+    list.forEach((g) => {
       const tr = document.createElement('tr');
-      if (idx === 0) tr.className = 'timing-best';
-      else if (idx === list.length - 1) tr.className = 'timing-worst';
+      const isBest = g.time === best.time;
+      const isWorst = !!worst && g.time === worst.time;
+      if (isBest) tr.className = 'timing-best';
+      else if (isWorst) tr.className = 'timing-worst';
       const timeTd = document.createElement('td');
       timeTd.textContent = g.time;
-      if (idx === 0) {
+      if (isBest) {
         const tag = document.createElement('span');
         tag.className = 'timing-tag best'; tag.textContent = 'Best';
         timeTd.appendChild(tag);
-      } else if (idx === list.length - 1) {
+      } else if (isWorst) {
         const tag = document.createElement('span');
         tag.className = 'timing-tag worst'; tag.textContent = 'Worst';
         timeTd.appendChild(tag);
@@ -497,6 +524,34 @@
       frag.appendChild(tr);
     });
     tbody.appendChild(frag);
+  }
+
+  function downloadTimingCsv() {
+    if (!lastResult || !lastResult.trades || !lastResult.trades.length) return;
+    const all = timingStats(lastResult.trades);
+    if (!all.length) return;
+    const list = sortedTiming(all);
+    const best = all[0];
+    const worst = all.length > 1 ? all[all.length - 1] : null;
+    const headers = ['entry_time', 'trades', 'wins', 'losses', 'win_rate_pct', 'net_points', 'avg_points', 'net_pnl', 'tag'];
+    const rows = [headers.join(',')];
+    list.forEach((g) => {
+      const tag = (best && g.time === best.time) ? 'best' : ((worst && g.time === worst.time) ? 'worst' : '');
+      rows.push([
+        g.time, g.trades, g.wins, g.losses,
+        g.win_rate.toFixed(2), g.net_points.toFixed(2), g.avg_points.toFixed(2), g.net_pnl.toFixed(2), tag,
+      ].join(','));
+    });
+    const blob = new Blob(['\uFEFF' + rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const p = lastResult.meta.params;
+    a.href = url;
+    a.download = 'nifty_rsi_ema_timings_' + p.timeframe + '_' + p.start + '_to_' + p.end + '.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
   }
 
   const TRADE_SORT_LABELS = {
@@ -758,6 +813,16 @@
     $('controls').addEventListener('submit', runBacktest);
     $('resetBtn').addEventListener('click', () => { applyDefaults(); hideError(); runBacktest(); });
     $('downloadTrades').addEventListener('click', downloadCsv);
+    if ($('downloadTiming')) $('downloadTiming').addEventListener('click', downloadTimingCsv);
+    document.querySelectorAll('#timingTable thead th.sortable').forEach((th) => {
+      th.addEventListener('click', () => {
+        const key = th.getAttribute('data-sort');
+        if (timingSort.key === key) timingSort.dir = timingSort.dir === 'asc' ? 'desc' : 'asc';
+        else timingSort = { key: key, dir: (key === 'time') ? 'asc' : 'desc' };
+        if (lastResult) renderTiming(lastResult);
+      });
+    });
+    updateTimingSortIndicators();
     const sortSel = $('tradeSort');
     if (sortSel) {
       sortSel.addEventListener('change', () => {

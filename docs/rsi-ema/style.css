@@ -54,8 +54,9 @@
 }
 
 #divMineStatus { white-space: pre-line; }
-#divMineTable th.sortable { cursor: pointer; user-select: none; }
-#divMineTable th.sortable:hover { text-decoration: underline; }
+.archive-box { margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(128,128,128,.25); }
+#divMineTable th.sortable, #timingTable th.sortable { cursor: pointer; user-select: none; }
+#divMineTable th.sortable:hover, #timingTable th.sortable:hover { text-decoration: underline; }
 
 tr.timing-best td { background: rgba(38, 166, 154, 0.12); }
 tr.timing-worst td { background: rgba(239, 83, 80, 0.12); }
