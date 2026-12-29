@@ -295,6 +295,27 @@
     return { best: best, worst: worst };
   }
 
+  let backfillStarted = false;
+  // Old saved sets do not store trades. Re-run each one to rebuild its timing.
+  async function backfillTiming() {
+    if (backfillStarted) return;
+    if (!window.NiftyRsiEmaEngine) return;
+    backfillStarted = true;
+    let changed = false;
+    const list = saved.slice();
+    for (const e of list) {
+      if (e.timing && e.timing.best) continue;
+      if (!e.params) continue;
+      try {
+        const r = await window.NiftyRsiEmaEngine.run(e.params);
+        const timing = timingBestWorst(r && r.trades);
+        if (timing) { e.timing = timing; changed = true; renderSaved(); }
+      } catch (err) { /* skip this set */ }
+      await yieldUi();
+    }
+    if (changed) persist();
+  }
+
   function refineInfo(parentSummary, oldStats, oldParams, newStats, newParams) {
     const op = oldParams || {};
     const np = newParams || {};
@@ -922,6 +943,7 @@
     if (!$('divMineStartBtn')) return;
     loadSaved();
     renderSaved();
+    backfillTiming();
     $('divMineStartBtn').addEventListener('click', runLoop);
     $('divMineStopBtn').addEventListener('click', stop);
     if ($('divMineSeedBtn')) $('divMineSeedBtn').addEventListener('click', seedFromCurrent);
