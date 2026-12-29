@@ -1,0 +1,36 @@
+/* Small additions for the miner time app. Shared base styles come from ../static/style.css. */
+.sticky-actions {
+  position: sticky;
+  bottom: 0;
+  background: linear-gradient(180deg, rgba(14, 23, 31, 0), var(--panel) 28%);
+  padding: 14px 0 2px;
+  margin-top: 10px;
+}
+
+.sidebar .filter-block input[type="number"],
+.sidebar .filter-block select {
+  padding: 6px 7px;
+  font-size: 12px;
+}
+
+#timingTable th.sortable { cursor: pointer; user-select: none; }
+#timingTable th.sortable:hover { text-decoration: underline; }
+
+tr.timing-best td { background: rgba(38, 166, 154, 0.12); }
+tr.timing-worst td { background: rgba(239, 83, 80, 0.12); }
+.timing-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.timing-tag.best { background: rgba(38, 166, 154, 0.25); color: #26a69a; }
+.timing-tag.worst { background: rgba(239, 83, 80, 0.25); color: #ef5350; }
+
+#setsTable td:nth-child(2) { white-space: normal; min-width: 220px; }
+
+@media (max-width: 700px) {
+  .chart-card .legend { max-width: 100%; justify-content: flex-start; }
+}

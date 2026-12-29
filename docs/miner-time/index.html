@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <title>NIFTY 50 · Miner Trades by Time</title>
+  <link rel="stylesheet" href="../static/style.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">T</div>
+      <div>
+        <h1>Miner Time Backtest</h1>
+        <p>NIFTY 50 · mined trades by entry time</p>
+      </div>
+    </div>
+
+    <form id="controls" autocomplete="off" onsubmit="return false">
+      <section class="control-group">
+        <h3>Data</h3>
+        <label>Timeframe
+          <select id="tfFilter">
+            <option value="all">All timeframes</option>
+          </select>
+        </label>
+        <label>Side
+          <select id="sideFilter">
+            <option value="all">Long &amp; short</option>
+            <option value="long">Long only</option>
+            <option value="short">Short only</option>
+          </select>
+        </label>
+        <label>Min trades per time
+          <input type="number" id="minTrades" step="1" min="1" max="10000" value="1">
+        </label>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="includeArchive" checked><span>Include GitHub archive (miner-data branch)</span></label>
+        </div>
+        <div class="actions">
+          <button type="button" id="reloadBtn" class="btn primary">Reload data</button>
+        </div>
+        <p class="hint">Loads the saved RSI divergence miner sets from this browser and, when checked, every strategy in the <code>miner-data</code> branch archive. Each strategy is counted once for the same trade result in the same timeframe.</p>
+        <p id="sourceStatus" class="hint" aria-live="polite"></p>
+      </section>
+    </form>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div>
+        <h2 id="pageTitle">Miner trades by time</h2>
+        <p id="metaLine" class="muted">Loading miner sets…</p>
+      </div>
+      <div class="topbar-right">
+        <span class="chip" id="dataChip">Sets: 0</span>
+        <span class="chip accent" id="statusChip">Idle</span>
+      </div>
+    </header>
+
+    <div id="errorBox" class="banner error hidden" role="alert"></div>
+
+    <section id="statsGrid" class="stats-grid" aria-live="polite"></section>
+
+    <section class="card" id="timingCard">
+      <div class="card-head">
+        <div>
+          <h2>Profit by entry time</h2>
+          <p id="timingSummary" class="muted small">Load a miner set to see results.</p>
+        </div>
+        <div class="actions" style="margin-top:0">
+          <button type="button" id="downloadTiming" class="btn ghost small-btn" disabled>Download CSV</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="timingTable">
+          <thead>
+          <tr>
+            <th class="sortable" data-sort="time" data-label="Entry time">Entry time</th>
+            <th class="num sortable" data-sort="trades" data-label="Trades">Trades</th>
+            <th class="num sortable" data-sort="wins" data-label="Wins">Wins</th>
+            <th class="num sortable" data-sort="losses" data-label="Losses">Losses</th>
+            <th class="num sortable" data-sort="win_rate" data-label="Win %">Win %</th>
+            <th class="num sortable" data-sort="net_points" data-label="Net points">Net points</th>
+            <th class="num sortable" data-sort="avg_points" data-label="Avg points">Avg points</th>
+            <th class="num sortable" data-sort="profit_factor" data-label="PF">PF</th>
+            <th class="num sortable" data-sort="net_pnl" data-label="Net P&amp;L (₹)">Net P&amp;L (₹)</th>
+          </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="muted small" style="margin-top:8px">All trades from the selected miner sets are grouped by entry time of day (UTC wall clock, same as the miner). The best time (highest net points) is highlighted green. The worst time (lowest net points) is highlighted red. Daily trades have no entry time and show as Daily.</p>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2>Loaded miner strategies</h2>
+          <p id="setsSummary" class="muted small"></p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="setsTable">
+          <thead>
+          <tr>
+            <th>Timeframe</th>
+            <th>Strategy</th>
+            <th class="num">Trades</th>
+            <th class="num">Win %</th>
+            <th class="num">PF</th>
+            <th class="num">Return</th>
+            <th class="num">Net P&amp;L</th>
+            <th>Source</th>
+          </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="muted small" style="margin-top:8px">Sets stay in the browser list only for the top 5 per timeframe. The GitHub archive keeps old sets too, so the archive can show more strategies than the miner list.</p>
+    </section>
+
+    <footer class="footer">
+      <span>Uses trades saved by the RSI divergence miner and its GitHub archive.</span>
+      <span>Runs fully in your browser · no server needed.</span>
+      <span>For research only. Not investment advice.</span>
+    </footer>
+  </main>
+</div>
+
+<script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
+<script src="../rsi-ema/engine.js?v=11"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
