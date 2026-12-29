@@ -474,6 +474,33 @@
       </section>
     </div>
 
+    <section class="card" id="timingCard">
+      <div class="card-head">
+        <div>
+          <h2>Trade timings</h2>
+          <p id="timingSummary" class="muted small"></p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table id="timingTable">
+          <thead>
+          <tr>
+            <th>Entry time</th>
+            <th class="num">Trades</th>
+            <th class="num">Wins</th>
+            <th class="num">Losses</th>
+            <th class="num">Win %</th>
+            <th class="num">Net points</th>
+            <th class="num">Avg points</th>
+            <th class="num">Net P&amp;L (₹)</th>
+          </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="muted small" style="margin-top:8px">All trades are grouped by entry time of day. The best timing (highest net points) is highlighted green. The worst timing (lowest net points) is highlighted red.</p>
+    </section>
+
     <section class="card">
       <div class="card-head">
         <div>
@@ -539,6 +566,7 @@
             <th class="sortable" data-sort="tf">Timeframe</th>
             <th>Parameters</th>
             <th>Refinement (old → new)</th>
+            <th>Best / worst timing</th>
             <th class="num sortable" data-sort="trades">Trades</th>
             <th class="num sortable" data-sort="win_rate">Win %</th>
             <th class="num sortable" data-sort="profit_factor">PF</th>
@@ -582,8 +610,8 @@
 
 <script src="../static/vendor/lightweight-charts.standalone.production.js"></script>
 <script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
-<script src="engine.js?v=8"></script>
-<script src="app.js?v=9"></script>
-  <script src="div-miner.js?v=7"></script>
+<script src="engine.js?v=9"></script>
+<script src="app.js?v=10"></script>
+  <script src="div-miner.js?v=9"></script>
 </body>
 </html>

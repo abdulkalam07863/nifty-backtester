@@ -57,6 +57,19 @@
 #divMineTable th.sortable { cursor: pointer; user-select: none; }
 #divMineTable th.sortable:hover { text-decoration: underline; }
 
+tr.timing-best td { background: rgba(38, 166, 154, 0.12); }
+tr.timing-worst td { background: rgba(239, 83, 80, 0.12); }
+.timing-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.timing-tag.best { background: rgba(38, 166, 154, 0.25); color: #26a69a; }
+.timing-tag.worst { background: rgba(239, 83, 80, 0.25); color: #ef5350; }
+
 @media (max-width: 700px) {
   .chart-card .legend { max-width: 100%; justify-content: flex-start; }
 }

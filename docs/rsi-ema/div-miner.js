@@ -262,15 +262,48 @@
     };
   }
 
+  function effectiveSl(p) {
+    if (!p) return null;
+    if (p.use_divergence && Number(p.div_sl_points) > 0) return Number(p.div_sl_points);
+    return p.use_sl ? Number(p.sl_points) : null;
+  }
+  function effectiveTgt(p) {
+    if (!p) return null;
+    if (p.use_divergence && Number(p.div_target_points) > 0) return Number(p.div_target_points);
+    return p.use_target ? Number(p.target_points) : null;
+  }
+  function timingBestWorst(trades) {
+    const map = new Map();
+    for (const t of trades || []) {
+      const s = String((t && t.entry_time) || '');
+      const m = /(\d{2}):(\d{2})/.exec(s);
+      const key = m ? m[1] + ':' + m[2] : 'Daily';
+      let g = map.get(key);
+      if (!g) { g = { time: key, trades: 0, wins: 0, losses: 0, net_points: 0 }; map.set(key, g); }
+      g.trades++;
+      const pts = Number(t.pnl_points) || 0;
+      g.net_points += pts;
+      if (pts > 0) g.wins++; else if (pts < 0) g.losses++;
+    }
+    const list = Array.from(map.values()).map((g) => Object.assign({}, g, {
+      win_rate: g.trades ? (100 * g.wins / g.trades) : 0,
+    }));
+    if (!list.length) return null;
+    list.sort((a, b) => (b.net_points - a.net_points) || (b.trades - a.trades));
+    const best = list[0];
+    const worst = list.length > 1 ? list[list.length - 1] : null;
+    return { best: best, worst: worst };
+  }
+
   function refineInfo(parentSummary, oldStats, oldParams, newStats, newParams) {
     const op = oldParams || {};
     const np = newParams || {};
     return {
       parentSummary: parentSummary || '',
-      oldSl: op.use_sl ? op.sl_points : null,
-      newSl: np.use_sl ? np.sl_points : null,
-      oldTgt: op.use_target ? op.target_points : null,
-      newTgt: np.use_target ? np.target_points : null,
+      oldSl: effectiveSl(op),
+      newSl: effectiveSl(np),
+      oldTgt: effectiveTgt(op),
+      newTgt: effectiveTgt(np),
       oldLosses: Number(oldStats && oldStats.losses) || 0,
       newLosses: Number(newStats && newStats.losses) || 0,
       oldWinRate: Number(oldStats && oldStats.win_rate) || 0,
@@ -313,6 +346,8 @@
       stats: pickStats(cand.stats), resultSig: resultSig,
     };
     if (cand.refine) entry.refine = cand.refine;
+    const timing = timingBestWorst(cand.trades);
+    if (timing) entry.timing = timing;
     const idx = saved.findIndex((x) => x.id === id);
     if (idx >= 0) {
       if (cand.score <= scoreOfEntry(saved[idx])) return false;
@@ -637,7 +672,7 @@
     if (!saved.length) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
-      td.colSpan = 10; td.className = 'empty';
+      td.colSpan = 11; td.className = 'empty';
       td.textContent = 'Mined RSI divergence sets that pass min trades, net P&L > 0 and PF ≥ ' +
         RF_MIN + ' appear here, grouped by timeframe.';
       tr.appendChild(td); tbody.appendChild(tr);
@@ -663,6 +698,20 @@
         refCell.textContent = '—';
       }
       tr.appendChild(refCell);
+      const timingCell = document.createElement('td');
+      timingCell.style.whiteSpace = 'pre-line';
+      if (e.timing && e.timing.best) {
+        const b = e.timing.best;
+        const w = e.timing.worst;
+        timingCell.textContent = 'Best ' + b.time + ': ' + fmtNum(b.net_points, 1) + ' pts · ' +
+          fmtPlain(b.win_rate, 1) + '% win · ' + b.trades + ' trades' +
+          (w ? '\nWorst ' + w.time + ': ' + fmtNum(w.net_points, 1) + ' pts · ' +
+            fmtPlain(w.win_rate, 1) + '% win · ' + w.trades + ' trades' : '');
+        timingCell.title = 'Best and worst entry time of day by net points';
+      } else {
+        timingCell.textContent = '—';
+      }
+      tr.appendChild(timingCell);
       const statCells = [
         String(e.stats.trades),
         fmtPlain(e.stats.win_rate, 1) + '%',
@@ -819,7 +868,9 @@
       'return_pct', 'net_pnl', 'cagr_pct', 'max_drawdown_pct', 'avg_trade', 'refined_from',
       'old_sl', 'new_sl', 'old_target', 'new_target', 'old_losses', 'new_losses',
       'old_win_rate', 'new_win_rate', 'old_avg_loss', 'new_avg_loss',
-      'old_loss_win_ratio', 'new_loss_win_ratio', 'saved_at', 'params'];
+      'old_loss_win_ratio', 'new_loss_win_ratio',
+      'best_timing', 'best_timing_net_points', 'worst_timing', 'worst_timing_net_points',
+      'saved_at', 'params'];
     const rows = [headers.map(csvCell).join(',')];
     sortedList().forEach((e, i) => {
       const s = e.stats || {};
@@ -831,6 +882,10 @@
         r ? r.oldSl : '', r ? r.newSl : '', r ? r.oldTgt : '', r ? r.newTgt : '',
         r ? r.oldLosses : '', r ? r.newLosses : '', r ? r.oldWinRate : '', r ? r.newWinRate : '',
         r ? r.oldAvgLoss : '', r ? r.newAvgLoss : '', r ? r.oldRatio : '', r ? r.newRatio : '',
+        e.timing && e.timing.best ? e.timing.best.time : '',
+        e.timing && e.timing.best ? e.timing.best.net_points : '',
+        e.timing && e.timing.worst ? e.timing.worst.time : '',
+        e.timing && e.timing.worst ? e.timing.worst.net_points : '',
         e.ts ? new Date(e.ts).toISOString() : '', JSON.stringify(e.genome || {}),
       ].map(csvCell).join(','));
     });
