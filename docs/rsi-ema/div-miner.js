@@ -25,9 +25,10 @@
   const MAX_TOTAL = 5;
   const RANDOM_WHEN_EMPTY = 20;
   const RANDOM_TOPUP = 8;
-  const CHILDREN_PER_ENTRY = 8;
+  const CHILDREN_PER_ENTRY = 24;
   const FAILED_PER_TF = 3;
-  const CHILDREN_PER_FAILED = 6;
+  const CHILDREN_PER_FAILED = 20;
+  const CHILDREN_PER_MANUAL = 60;
   const PAUSE_MS = 60;
 
   const DOMAINS = {
@@ -722,56 +723,80 @@
   }
 
   // Scan the losing trades of a parent, then try refined children.
+  // Children test loss-based stops, then each parameter in turn.
   // Accept a child only when its score (return, drawdown, trades) is better.
   async function refineEntry(parentGenome, parentSummary, parentStats, parentParams, ctx, seen, children, acceptAny) {
     const pr = await runParent(parentGenome, ctx);
-    if (!pr) return 0;
+    if (!pr) return { improved: 0, tried: 0, error: 'parent run failed' };
     const risk = deriveRisk(pr.trades);
-    if (!risk.losses) return 0; // no failed trades, nothing to refine from
+    if (!risk.losses) return { improved: 0, tried: 0, noLosses: true };
     let curG = canon(parentGenome);
     let curStats = pr.stats;
     let curParams = pr.params || genomeToParams(curG, ctx.base, ctx.tf);
     let curScore = scoreOf(curStats);
-    let improved = 0;
-    for (let k = 0; k < children && !stopRequested; k++) {
-      let cg = mutate(curG);
-      // Each child tests one way to cut the big losing trades.
-      if (k === 0) {
-        // Stop loss near the average win size.
-        if (risk.derivedSl) cg.sl = risk.derivedSl;
-      } else if (k === 1 && children >= 4) {
-        // ATR trailing exit can close a losing trade before it grows.
-        cg.exitMode = 'atr_trail';
-        cg.atrMult = pick(DOMAINS.atrMult);
-        cg.atrPeriod = pick(DOMAINS.atrPeriod);
-      } else if (k === children - 2) {
-        // Wider stop loss near the average loss size.
-        if (risk.derivedSlWide) cg.sl = risk.derivedSlWide;
-      } else if (k === children - 1) {
-        // Stop loss near average win, with target at average win.
-        if (risk.derivedSl) cg.sl = risk.derivedSl;
-        if (risk.derivedTgt) cg.tgt = risk.derivedTgt;
-      }
-      cg = canon(cg);
+    let improved = 0, tried = 0;
+    // The parent itself is not a child. Mark it so it is never re-run.
+    if (seen) seen.add(ctx.tf + '|' + sigOf(curG));
+
+    async function tryChild(raw) {
+      if (stopRequested || tried >= children) return;
+      const cg = canon(raw);
+      const sig = ctx.tf + '|' + sigOf(cg);
+      if (seen && seen.has(sig)) return;
+      tried++;
       const c = await evaluate(cg, ctx, seen, { save: false });
-      if (c) {
-        if (!c.qualifies) {
-          noteFailed(ctx.tf, c);
-        } else {
-          const curQualifies = qualifies(curStats, ctx.minTrades);
-          const better = !curQualifies || c.score > curScore * 1.001;
-          if (better) {
-            const fromSummary = summarize(curG, ctx.tf);
-            c.refine = refineInfo(fromSummary, curStats, curParams, c.stats, c.params);
-            addToSaved(c, ctx.base);
-            improved++;
-            curG = c.genome; curStats = c.stats; curParams = c.params; curScore = c.score;
-          }
-        }
+      if (!c) return;
+      if (!c.qualifies) { noteFailed(ctx.tf, c); return; }
+      const curQualifies = qualifies(curStats, ctx.minTrades);
+      const better = !curQualifies || c.score > curScore * 1.001;
+      if (better) {
+        const fromSummary = summarize(curG, ctx.tf);
+        c.refine = refineInfo(fromSummary, curStats, curParams, c.stats, c.params);
+        addToSaved(c, ctx.base);
+        improved++;
+        curG = c.genome; curStats = c.stats; curParams = c.params; curScore = c.score;
       }
-      if (k % 2 === 1) await yieldUi();
     }
-    return improved;
+
+    // 1. Stops and target taken from the losing and winning trades.
+    if (risk.derivedSl) await tryChild(Object.assign({}, curG, { sl: risk.derivedSl }));
+    if (risk.derivedSlWide && risk.derivedSlWide !== risk.derivedSl) {
+      await tryChild(Object.assign({}, curG, { sl: risk.derivedSlWide }));
+    }
+    if (risk.derivedSl && risk.derivedTgt) {
+      await tryChild(Object.assign({}, curG, { sl: risk.derivedSl, tgt: risk.derivedTgt }));
+    }
+    if (curG.exitMode !== 'atr_trail') {
+      await tryChild(Object.assign({}, curG, { exitMode: 'atr_trail', atrMult: 2, atrPeriod: 14 }));
+      await tryChild(Object.assign({}, curG, { exitMode: 'atr_trail', atrMult: 3, atrPeriod: 14 }));
+    }
+
+    // 2. One parameter at a time, nearest values first, then farther values.
+    for (const key of GENOME_KEYS) {
+      if (stopRequested || tried >= children) break;
+      const dom = DOMAINS[key];
+      const cur = curG[key];
+      const at = dom.indexOf(cur);
+      if (at < 0 || dom.length < 2) continue;
+      // ATR values do nothing without the ATR trail exit.
+      if ((key === 'atrMult' || key === 'atrPeriod') && curG.exitMode !== 'atr_trail') continue;
+      const vals = dom.map((v, i) => ({ v: v, d: Math.min(Math.abs(i - at), dom.length - Math.abs(i - at)) }))
+        .filter((x) => x.v !== cur)
+        .sort((a, b) => a.d - b.d)
+        .map((x) => x.v);
+      for (const v of vals) {
+        if (stopRequested || tried >= children) break;
+        await tryChild(Object.assign({}, curG, { [key]: v }));
+      }
+      await yieldUi();
+    }
+
+    // 3. If runs remain, try random mixes of the best set so far.
+    while (!stopRequested && tried < children) {
+      await tryChild(mutate(curG));
+      if (tried % 2 === 0) await yieldUi();
+    }
+    return { improved: improved, tried: tried };
   }
 
   // ------------------------------------------------------------ cycles
@@ -1067,9 +1092,12 @@
     const seen = new Set();
     setStatus('Refining ' + tfLabel(entry.tf) + ' set from every angle and side…');
     try {
-      const improved = await refineEntry(entry.genome, entry.summary, entry.stats, entry.params,
-        ctx, seen, CHILDREN_PER_FAILED, true);
-      setStatus('Refined ' + tfLabel(entry.tf) + ': ' + improved + ' improved set(s) saved.');
+      const res = await refineEntry(entry.genome, entry.summary, entry.stats, entry.params,
+        ctx, seen, CHILDREN_PER_MANUAL, true);
+      if (res.noLosses) setStatus('Refined ' + tfLabel(entry.tf) + ': this set has no losing trades to refine.');
+      else if (res.error) setStatus('Refined ' + tfLabel(entry.tf) + ': could not rerun the set (' + res.error + ').');
+      else if (res.improved > 0) setStatus('Refined ' + tfLabel(entry.tf) + ': ' + res.improved + ' improved set(s) saved.');
+      else setStatus('Refined ' + tfLabel(entry.tf) + ': no better set found in ' + res.tried + ' tries. The saved set stays.');
     } catch (err) {
       setStatus('Refine error: ' + (err && err.message ? err.message : String(err)));
     }
