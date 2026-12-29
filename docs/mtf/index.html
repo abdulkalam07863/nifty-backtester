@@ -397,43 +397,6 @@
         <p class="hint">SL and target are in index points. ATR trail settings are used only when the exit rule is ATR trailing.</p>
       </section>
 
-      <section class="control-group" id="divMinerSection">
-        <h3>RSI divergence miner (separate)</h3>
-        <p class="hint">Mines only RSI divergence, one timeframe at a time, with its own saved list. Start it and it runs cycles until you press Stop. Each cycle searches random sets, scans losing trades of saved sets, sets stop and target from those losses, then refines every parameter on all checked timeframes. It uses the From, To and account fields above when you press Start. To refine one saved set only, press Refine on its row. Refine scans that set's failed trades and saves a better child set.</p>
-        <div class="div-tf-grid" id="divMinerTfs">
-          <label class="toggle"><input type="checkbox" data-div-tf="1m" ><span>1m</span></label>
-          <label class="toggle"><input type="checkbox" data-div-tf="2m" ><span>2m</span></label>
-          <label class="toggle"><input type="checkbox" data-div-tf="3m" ><span>3m</span></label>
-          <label class="toggle"><input type="checkbox" data-div-tf="5m" ><span>5m</span></label>
-          <label class="toggle"><input type="checkbox" data-div-tf="10m" ><span>10m</span></label>
-          <label class="toggle"><input type="checkbox" data-div-tf="15m" ><span>15m</span></label>
-          <label class="toggle"><input type="checkbox" data-div-tf="30m" ><span>30m</span></label>
-          <label class="toggle"><input type="checkbox" data-div-tf="60m" ><span>60m</span></label>
-          <label class="toggle"><input type="checkbox" data-div-tf="1D" ><span>1D</span></label>
-        </div>
-        <label>Min trades to keep a set
-          <input type="number" id="divMineMinTrades" step="1" min="1" max="500" value="15">
-        </label>
-        <div class="actions">
-          <button type="button" id="divMineSeedBtn" class="btn ghost small-btn">Put current strategy into miner</button>
-        </div>
-        <p class="hint">Puts the strategy from the backtest form into the miner's saved list (RSI divergence must be on). The miner then refines it from every angle and side.</p>
-        <div class="actions">
-          <button type="button" id="divMineStartBtn" class="btn primary">Start auto refine</button>
-          <button type="button" id="divMineStopBtn" class="btn ghost" disabled>Stop</button>
-        </div>
-        <p id="divMineStatus" class="hint" aria-live="polite"></p>
-        <div class="archive-box">
-          <label>GitHub token for strategy archive (optional)
-            <input type="password" id="divMineGhToken" placeholder="github_pat_…" autocomplete="off">
-          </label>
-          <div class="actions">
-            <button type="button" id="divMineGhTokenSave" class="btn ghost small-btn">Save GitHub token</button>
-          </div>
-          <p class="hint">Every saved strategy, with all its trades, is copied to the <code>miner-data</code> branch of this repository. Old sets stay there even after the browser list drops or clears them. Use a fine-grained token for this repository with Contents read and write. The token stays in your browser only. This repository is public, so the archive is public. Clear the field and press Save to turn the archive off.</p>
-          <p id="divMineArchiveStatus" class="hint" aria-live="polite"></p>
-        </div>
-      </section>
 
       <div class="actions sticky-actions">
         <button type="submit" id="runBtn" class="btn primary">Run backtest</button>
@@ -562,39 +525,6 @@
       <p class="muted small" style="margin-top:8px">Prev candle is the signal candle before entry. Next candle is the candle after entry. H/L means high / low.</p>
     </section>
 
-    <section class="card" id="divMinerCard">
-      <div class="card-head">
-        <div>
-          <h2>RSI divergence mined sets</h2>
-          <p id="divMineSummary" class="muted small">No mined divergence sets yet.</p>
-        </div>
-        <div class="actions" style="margin-top:0">
-          <button type="button" id="divMineDownloadBtn" class="btn ghost small-btn" disabled>Download CSV</button>
-          <button type="button" id="divMineClearBtn" class="btn ghost small-btn" disabled>Clear saved</button>
-        </div>
-      </div>
-      <div class="table-wrap">
-        <table id="divMineTable">
-          <thead>
-          <tr>
-            <th>#</th>
-            <th class="sortable" data-sort="tf">Timeframe</th>
-            <th>Parameters</th>
-            <th>Refinement (old → new)</th>
-            <th>Best / worst timing</th>
-            <th class="num sortable" data-sort="trades">Trades</th>
-            <th class="num sortable" data-sort="win_rate">Win %</th>
-            <th class="num sortable" data-sort="profit_factor">PF</th>
-            <th class="num sortable" data-sort="return_pct">Return</th>
-            <th class="num sortable" data-sort="net_pnl">Net P&amp;L</th>
-            <th>Action</th>
-          </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </div>
-      <p class="muted small" style="margin-top:8px">Each timeframe keeps its own best sets. Refinement notes show the changes made after scanning losing trades. Press Refine on a row to refine that set only by its failed trades.</p>
-    </section>
 
     <footer class="footer">
       <span>Backtest uses NIFTY 50 spot 1-minute data (shared with the main app).</span>
@@ -606,7 +536,7 @@
 
 <script src="../static/vendor/lightweight-charts.standalone.production.js"></script>
 <script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
-<script src="engine.js?v=10"></script>
-<script src="app.js?v=12"></script>
+<script src="engine.js?v=11"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>

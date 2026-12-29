@@ -12,8 +12,6 @@
 
   const DEFAULT_PARAMS = {
     timeframe: '5m', direction: 'both', exit_mode: 'signal', use_prev_candle: false,
-    use_divergence: false, div_rsi_period: 14, div_pivot_width: 5,
-    div_sl_points: 0, div_target_points: 0,
     no_overnight_carry: false,
     rsi_use1: false, rsi_tf1: '1D', rsi_period1: 14, rsi_op1: '>', rsi_long1: 60, rsi_short1: 60,
     rsi_use2: false, rsi_tf2: '240m', rsi_period2: 14, rsi_op2: '>', rsi_long2: 50, rsi_short2: 50,
@@ -32,7 +30,6 @@
   };
 
   const FIELD_IDS = ['timeframe', 'direction', 'start', 'end', 'exit_mode', 'use_prev_candle',
-    'use_divergence', 'div_rsi_period', 'div_pivot_width', 'div_sl_points', 'div_target_points',
     'no_overnight_carry'];
   for (let i = 1; i <= 5; i++) {
     FIELD_IDS.push('rsi_use' + i, 'rsi_tf' + i, 'rsi_period' + i, 'rsi_op' + i, 'rsi_long' + i, 'rsi_short' + i);
@@ -45,10 +42,9 @@
     'rsi_period3', 'rsi_long3', 'rsi_short3', 'rsi_period4', 'rsi_long4', 'rsi_short4',
     'rsi_period5', 'rsi_long5', 'rsi_short5',
     'ema_period1', 'ema_period2', 'ema_period3', 'ema_period4', 'ema_period5',
-    'div_rsi_period', 'div_pivot_width', 'div_sl_points', 'div_target_points',
     'capital', 'qty', 'slippage', 'sl_points', 'target_points', 'atr_trail_period', 'atr_trail_mult']);
   const BOOLS = new Set(['rsi_use1', 'rsi_use2', 'rsi_use3', 'rsi_use4', 'rsi_use5',
-    'ema_use1', 'ema_use2', 'ema_use3', 'ema_use4', 'ema_use5', 'use_sl', 'use_target', 'use_prev_candle', 'use_divergence',
+    'ema_use1', 'ema_use2', 'ema_use3', 'ema_use4', 'ema_use5', 'use_sl', 'use_target', 'use_prev_candle',
     'no_overnight_carry']);
 
   const EMA_COLORS = ['#42a5f5', '#ab47bc', '#ffca28', '#26a69a', '#ff7043'];
@@ -146,7 +142,7 @@
   function updateDisabledInputs() {
     for (let i = 1; i <= 5; i++) {
       const rOn = !!($('rsi_use' + i) && $('rsi_use' + i).checked);
-      ['rsi_tf' + i, 'rsi_period' + i, 'rsi_long' + i, 'rsi_short' + i].forEach((f) => {
+      ['rsi_tf' + i, 'rsi_period' + i, 'rsi_op' + i, 'rsi_long' + i, 'rsi_short' + i].forEach((f) => {
         if ($(f)) $(f).disabled = !rOn;
       });
       const eOn = !!($('ema_use' + i) && $('ema_use' + i).checked);
@@ -156,11 +152,6 @@
     }
     if ($('sl_points')) $('sl_points').disabled = !($('use_sl') && $('use_sl').checked);
     if ($('target_points')) $('target_points').disabled = !($('use_target') && $('use_target').checked);
-    const divOn = !!($('use_divergence') && $('use_divergence').checked);
-    if ($('div_rsi_period')) $('div_rsi_period').disabled = !divOn;
-    if ($('div_pivot_width')) $('div_pivot_width').disabled = !divOn;
-    if ($('div_sl_points')) $('div_sl_points').disabled = !divOn;
-    if ($('div_target_points')) $('div_target_points').disabled = !divOn;
     const atrOn = !!($('exit_mode') && $('exit_mode').value === 'atr_trail');
     if ($('atr_trail_period')) $('atr_trail_period').disabled = !atrOn;
     if ($('atr_trail_mult')) $('atr_trail_mult').disabled = !atrOn;
@@ -202,7 +193,7 @@
     for (let i = 1; i <= 5; i++) {
       if (p['rsi_use' + i] || p['ema_use' + i]) any = true;
     }
-    if (!any) return 'Turn on at least one RSI, EMA, previous candle or RSI divergence filter.';
+    if (!any) return 'Turn on at least one RSI, EMA or previous candle filter.';
     return null;
   }
 
@@ -338,25 +329,13 @@
     attachResize(rsiChart, rsiEl);
     const rsiLegend = [];
     let firstRsi = null;
-    const rsiSeriesBySlot = new Map();
     for (const s of chartData.rsi_series) {
       const color = RSI_COLORS[(s.slot - 1) % RSI_COLORS.length];
       const series = lineSeries(rsiChart, s.points, { color: color, lineWidth: 1 });
-      rsiSeriesBySlot.set(s.slot, series);
       if (!firstRsi) firstRsi = series;
-      rsiLegend.push({ color: color, label: 'RSI ' + s.slot + ' · ' + tfLabel(s.tf) + ' · ' + s.period + ' (>' + s.long + '/<' + s.short + ')' });
-    }
-    const divInfo = chartData.divergence;
-    if (divInfo && divInfo.points && divInfo.points.length) {
-      let divSeries = null;
-      const match = chartData.rsi_series.find((s) => s.tf === tf && Number(s.period) === Number(divInfo.period));
-      if (match) divSeries = rsiSeriesBySlot.get(match.slot) || null;
-      if (!divSeries) {
-        divSeries = lineSeries(rsiChart, divInfo.points, { color: '#f59e0b', lineWidth: 1 });
-        rsiLegend.push({ color: '#f59e0b', label: 'Divergence RSI · ' + tfLabel(tf) + ' · ' + divInfo.period });
-      }
-      if (!firstRsi) firstRsi = divSeries;
-      if (divInfo.markers && divInfo.markers.length) divSeries.setMarkers(divInfo.markers);
+      const longOp = s.op || '>';
+      const shortOp = longOp === '>' ? '<' : '>';
+      rsiLegend.push({ color: color, label: 'RSI ' + s.slot + ' · ' + tfLabel(s.tf) + ' · ' + s.period + ' (' + longOp + s.long + '/' + shortOp + s.short + ')' });
     }
     if (firstRsi) {
       firstRsi.createPriceLine({
@@ -666,49 +645,6 @@
     URL.revokeObjectURL(url);
   }
 
-  async function runAiAnalysis() {
-    const out = $('aiOutput');
-    if (!lastResult) { if (out) out.textContent = 'Run a backtest first.'; return; }
-    const key = ($('geminiKey') && $('geminiKey').value || localStorage.getItem('geminiKey') || '').trim();
-    if ($('geminiKey') && $('geminiKey').value) localStorage.setItem('geminiKey', $('geminiKey').value.trim());
-    if (!key) { if (out) out.textContent = 'Enter a Gemini API key.'; return; }
-    let model = ($('geminiModel') && $('geminiModel').value) || 'gemini-flash-latest';
-    model = model.trim().replace(/^models\//, '');
-    if (out) out.textContent = 'Analyzing…';
-    const stats = lastResult.stats;
-    const meta = lastResult.meta;
-    const trades = lastResult.trades || [];
-    const top = trades.slice(0, 20).map((t, i) => `${i + 1}. ${t.side} entry ${t.entry_price} exit ${t.exit_price} points ${t.pnl_points} reason ${t.exit_reason}`).join('\n');
-    const prompt = `You are a trading backtest analyst. Analyze this NIFTY RSI + EMA backtest result.\n\nStrategy: multi-timeframe RSI and EMA filters\nTimeframe: ${meta.timeframe}\nFrom: ${meta.first_bar} To: ${meta.last_bar}\nBars tested: ${meta.bars_tested}\nNet P&L: ${stats.net_pnl}\nReturn %: ${stats.return_pct}\nMax drawdown %: ${stats.max_drawdown_pct}\nTrades: ${stats.trades}\nWin rate: ${stats.win_rate}%\nProfit factor: ${stats.profit_factor}\nAvg trade: ${stats.avg_trade}\nExposure %: ${stats.exposure_pct}\n\nFirst 20 trades:\n${top}\n\nGive a short verdict, main risks, and 3 practical next steps. Keep it under 200 words.`;
-    const candidates = [model, 'gemini-2.5-flash-lite', 'gemini-flash-lite-latest'].filter((m, i, a) => a.indexOf(m) === i);
-    let lastErr = null;
-    for (const m of candidates) {
-      try {
-        if (out) out.textContent = 'Analyzing with ' + m + '…';
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(key)}`;
-        const resp = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }),
-        });
-        const data = await resp.json();
-        if (!resp.ok) throw new Error((data && data.error && data.error.message) || resp.statusText);
-        const text = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
-        if (out) out.textContent = (text || 'No response.') + (m !== model ? '\n\n(Used fallback model ' + m + '.)' : '');
-        lastErr = null;
-        break;
-      } catch (e) {
-        lastErr = e;
-        const msg = (e && e.message ? e.message : String(e)).toLowerCase();
-        const overloaded = msg.includes('overload') || msg.includes('heavy load') || msg.includes('503') || msg.includes('resource exhausted');
-        if (!overloaded) break;
-      }
-    }
-    if (lastErr) {
-      if (out) out.textContent = 'Error: ' + (lastErr.message || lastErr);
-    }
-  }
-
   // ------------------------------------------------------------ run
   async function runBacktest(ev) {
     if (ev) ev.preventDefault();
@@ -742,8 +678,10 @@
     const emaParts = [];
     for (let i = 1; i <= 5; i++) {
       if (params['rsi_use' + i]) {
+        const op = params['rsi_op' + i] || '>';
+        const sop = op === '>' ? '<' : '>';
         rsiParts.push(tfLabel(params['rsi_tf' + i]) + ' ' + params['rsi_period' + i] +
-          ' (>' + params['rsi_long' + i] + '/<' + params['rsi_short' + i] + ')');
+          ' (' + op + params['rsi_long' + i] + '/' + sop + params['rsi_short' + i] + ')');
       }
       if (params['ema_use' + i]) {
         emaParts.push(tfLabel(params['ema_tf' + i]) + ':' + params['ema_period' + i]);
@@ -755,15 +693,11 @@
       ' · RSI ' + (rsiParts.length ? rsiParts.join(' + ') : 'off') +
       ' · EMA ' + (emaParts.length ? emaParts.join(' > ') : 'off') +
       ' · Exit ' + (params.exit_mode === 'atr_trail' ? 'ATR trailing' : 'signal exit') +
-      (params.use_prev_candle ? ' · Prev candle H/L filter on' : '') +
-      (params.use_divergence ? ' · RSI divergence on (RSI ' + params.div_rsi_period + ', pivot ' + params.div_pivot_width +
-        (params.div_sl_points > 0 ? ', SL ' + params.div_sl_points : '') +
-        (params.div_target_points > 0 ? ', target ' + params.div_target_points : '') + ')' : '');
+      (params.use_prev_candle ? ' · Prev candle H/L filter on' : '');
 
     let chartNote = meta.chart_truncated
       ? 'Chart shows the latest ' + meta.chart_bars.toLocaleString('en-IN') + ' bars of ' + meta.bars_tested.toLocaleString('en-IN') + ' tested bars. Stats use the full range.'
       : 'Candles are ' + (meta.timeframe === '1D' ? 'daily' : tf) + ' bars. L/S mark entries, X marks exits.';
-    if (params.use_divergence) chartNote += ' Divergence entries mark Prev pivot, Div pivot and Confirm on both charts.';
     $('chartNote').textContent = chartNote;
 
     renderStats(data);
@@ -825,10 +759,6 @@
         if (lastResult) renderTrades(lastResult);
       });
     }
-    const aiBtn = $('aiAnalyzeBtn');
-    if (aiBtn) aiBtn.addEventListener('click', runAiAnalysis);
-    const keyEl = $('geminiKey');
-    if (keyEl) keyEl.value = localStorage.getItem('geminiKey') || '';
     for (const id of BOOLS) {
       const el = $(id);
       if (el) el.addEventListener('change', updateDisabledInputs);

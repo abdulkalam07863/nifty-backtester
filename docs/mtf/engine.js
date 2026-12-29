@@ -15,7 +15,6 @@
   const DEFAULTS = {
     timeframe: '5m', start: '2025-07-01', end: '2026-12-18',
     direction: 'both', exit_mode: 'signal', use_prev_candle: false,
-    use_divergence: false, div_rsi_period: 14, div_pivot_width: 5,
     rsi_use1: false, rsi_tf1: '1D', rsi_period1: 14, rsi_op1: '>', rsi_long1: 60, rsi_short1: 60,
     rsi_use2: false, rsi_tf2: '240m', rsi_period2: 14, rsi_op2: '>', rsi_long2: 50, rsi_short2: 50,
     rsi_use3: false, rsi_tf3: '30m', rsi_period3: 14, rsi_op3: '>', rsi_long3: 50, rsi_short3: 50,
@@ -29,7 +28,6 @@
     capital: 100000, qty: 1, slippage: 0,
     use_sl: false, sl_points: 50,
     use_target: false, target_points: 100,
-    div_sl_points: 0, div_target_points: 0,
     atr_trail_period: 14, atr_trail_mult: 2,
     no_overnight_carry: false,
   };
@@ -363,15 +361,10 @@
     p.use_target = asBool(p.use_target);
     p.sl_points = asNum(p.sl_points, 'Stop loss (points)', 0.0001, 100000);
     p.target_points = asNum(p.target_points, 'Target (points)', 0.0001, 100000);
-    p.div_sl_points = asNum(p.div_sl_points, 'Divergence stop loss (points)', 0, 100000);
-    p.div_target_points = asNum(p.div_target_points, 'Divergence target (points)', 0, 100000);
     p.atr_trail_period = asInt(p.atr_trail_period, 'ATR trail period', 1, 200);
     p.atr_trail_mult = asNum(p.atr_trail_mult, 'ATR trail multiplier', 0.05, 50);
     p.use_prev_candle = asBool(p.use_prev_candle);
-    p.use_divergence = asBool(p.use_divergence);
     p.no_overnight_carry = asBool(p.no_overnight_carry);
-    p.div_rsi_period = asInt(p.div_rsi_period, 'Divergence RSI period', 2, 100);
-    p.div_pivot_width = asInt(p.div_pivot_width, 'Divergence pivot width', 1, 50);
     return p;
   }
 
@@ -397,41 +390,6 @@
     const date = d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate());
     if (daily) return date;
     return date + ' ' + pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes());
-  }
-
-  // Find confirmed RSI divergences on the trade timeframe.
-  // A pivot at bar i is confirmed only after `width` bars close on its right.
-  function divergenceSignals(bars, period, width) {
-    const n = bars.n;
-    const longSig = new Uint8Array(n);
-    const shortSig = new Uint8Array(n);
-    const r = wilderRSI(bars.close, period);
-    const events = [];
-    let prevLow = -1, prevHigh = -1;
-    for (let i = width; i + width < n; i++) {
-      if (!Number.isFinite(r[i])) continue;
-      let isHigh = true, isLow = true;
-      for (let j = -width; j <= width; j++) {
-        if (bars.high[i + j] > bars.high[i]) isHigh = false;
-        if (bars.low[i + j] < bars.low[i]) isLow = false;
-      }
-      const confirm = i + width;
-      if (isLow) {
-        if (prevLow >= 0 && bars.low[i] < bars.low[prevLow] && r[i] > r[prevLow]) {
-          longSig[confirm] = 1;
-          events.push({ side: 1, confirm: confirm, pivot: i, prev: prevLow });
-        }
-        prevLow = i;
-      }
-      if (isHigh) {
-        if (prevHigh >= 0 && bars.high[i] > bars.high[prevHigh] && r[i] < r[prevHigh]) {
-          shortSig[confirm] = 1;
-          events.push({ side: -1, confirm: confirm, pivot: i, prev: prevHigh });
-        }
-        prevHigh = i;
-      }
-    }
-    return { long: longSig, short: shortSig, rsi: r, events: events };
   }
 
   // ------------------------------------------------------------ backtest run
@@ -466,16 +424,6 @@
       }
     }
     emaSlots.sort((a, b) => a.slot - b.slot);
-    const divergence = p.use_divergence
-      ? divergenceSignals(base, p.div_rsi_period, p.div_pivot_width) : null;
-    const divLongEvent = new Map();
-    const divShortEvent = new Map();
-    if (divergence) {
-      for (const e of divergence.events) {
-        if (e.side === 1) divLongEvent.set(e.confirm, e);
-        else divShortEvent.set(e.confirm, e);
-      }
-    }
 
     const atrTrailFull = p.exit_mode === 'atr_trail'
       ? atrWilder(base.high, base.low, base.close, p.atr_trail_period) : null;
@@ -498,7 +446,6 @@
     const longOk = new Uint8Array(n);
     const shortOk = new Uint8Array(n);
     const usePrevCandle = !!p.use_prev_candle;
-    const useDivergence = !!p.use_divergence;
     const noOvernight = !!p.no_overnight_carry;
     const hasStateFilters = rsiSlots.length > 0 || emaSlots.length > 0 || usePrevCandle;
 
@@ -533,7 +480,7 @@
             if (!(c[i] < l[i - 1])) sb = false;
           }
         }
-      } else if (!useDivergence) {
+      } else {
         lb = false; sb = false;
       }
       longOk[i] = lb ? 1 : 0;
@@ -547,16 +494,12 @@
     let useTarget = p.use_target;
     let slPoints = p.sl_points;
     let targetPoints = p.target_points;
-    if (p.use_divergence) {
-      if (Number(p.div_sl_points) > 0) { useSl = true; slPoints = Number(p.div_sl_points); }
-      if (Number(p.div_target_points) > 0) { useTarget = true; targetPoints = Number(p.div_target_points); }
-    }
 
     const equity = new Float64Array(n);
     const trades = [];
     let pos = 0, entryPrice = 0, entryIdx = -1, entryEpoch = 0, entryLotSize = 0;
     let slPrice = 0, targetPrice = 0, trailPrice = 0;
-    let pendingEntry = 0, pendingExit = false, pendingDiv = null, entryDiv = null;
+    let pendingEntry = 0, pendingExit = false;
     let maxFav = 0, maxAdv = 0;
     let realized = 0, inMarketBars = 0;
 
@@ -585,7 +528,6 @@
         exit_reason: reason,
         entry_idx: entryIdx,
         exit_idx: exitIdx,
-        entryDiv: entryDiv ? { side: entryDiv.side, prev: entryDiv.prev, pivot: entryDiv.pivot, confirm: entryDiv.confirm } : null,
       });
     }
 
@@ -594,12 +536,9 @@
         const exitPx = pos === 1 ? o[i] - slip : o[i] + slip;
         addTrade(i, epoch[i], exitPx, 'signal_exit');
         pos = 0; entryLotSize = 0; slPrice = 0; targetPrice = 0; trailPrice = 0; pendingExit = false;
-        entryDiv = null;
       }
       if (pendingEntry !== 0 && pos === 0) {
         pos = pendingEntry;
-        entryDiv = pendingDiv;
-        pendingDiv = null;
         entryPrice = pos === 1 ? o[i] + slip : o[i] - slip;
         entryIdx = i; entryEpoch = epoch[i]; entryLotSize = niftyLotSize(epoch[i]);
         maxFav = 0; maxAdv = 0;
@@ -670,7 +609,6 @@
           if (advExit > maxAdv) maxAdv = advExit;
           addTrade(i, closeEpoch[i], exitPx, reason);
           pos = 0; entryLotSize = 0; slPrice = 0; targetPrice = 0; trailPrice = 0;
-          entryDiv = null;
         } else {
           const fav = long ? (h[i] - entryPrice) : (entryPrice - l[i]);
           const adv = long ? (entryPrice - l[i]) : (h[i] - entryPrice);
@@ -685,36 +623,25 @@
 
       if (i === n - 1) break;
 
-      const gi = lo + i;
-      const bullDiv = useDivergence && divergence.long[gi] === 1;
-      const bearDiv = useDivergence && divergence.short[gi] === 1;
       if (pos !== 0) {
         if (pos === 1) {
-          if (shortOk[i] === 1 && (!useDivergence || bearDiv)) {
+          if (shortOk[i] === 1) {
             pendingExit = true; pendingEntry = -1;
-            pendingDiv = useDivergence ? (divShortEvent.get(gi) || null) : null;
-          } else if (longOk[i] !== 1 || (useDivergence && !hasStateFilters && bearDiv)) {
-            pendingExit = true; pendingDiv = null;
+          } else if (longOk[i] !== 1) {
+            pendingExit = true;
           }
         } else {
-          if (longOk[i] === 1 && (!useDivergence || bullDiv)) {
+          if (longOk[i] === 1) {
             pendingExit = true; pendingEntry = 1;
-            pendingDiv = useDivergence ? (divLongEvent.get(gi) || null) : null;
-          } else if (shortOk[i] !== 1 || (useDivergence && !hasStateFilters && bullDiv)) {
-            pendingExit = true; pendingDiv = null;
+          } else if (shortOk[i] !== 1) {
+            pendingExit = true;
           }
         }
       } else {
-        const canLong = longOk[i] === 1 && (!useDivergence || bullDiv);
-        const canShort = shortOk[i] === 1 && (!useDivergence || bearDiv);
-        if (canLong) {
+        if (longOk[i] === 1) {
           pendingEntry = 1;
-          pendingDiv = useDivergence ? (divLongEvent.get(gi) || null) : null;
-        } else if (canShort) {
+        } else if (shortOk[i] === 1) {
           pendingEntry = -1;
-          pendingDiv = useDivergence ? (divShortEvent.get(gi) || null) : null;
-        } else {
-          pendingDiv = null;
         }
       }
     }
@@ -796,57 +723,18 @@
         const v = s.vals[lo + i];
         if (Number.isFinite(v)) pts.push([epoch[i], round2(v)]);
       }
-      rsiSeries.push({ slot: s.slot, tf: s.src, period: s.period, long: s.long, short: s.short, points: pts });
+      rsiSeries.push({ slot: s.slot, tf: s.src, period: s.period, op: s.op, long: s.long, short: s.short, points: pts });
     }
-    const divRsiPoints = [];
-    const divMarkers = [];
-    if (useDivergence && divergence) {
-      for (let k = 0; k < chartBars; k++) {
-        const gi = lo + chartStart + k;
-        const v = divergence.rsi[gi];
-        if (Number.isFinite(v)) divRsiPoints.push([epoch[chartStart + k], round2(v)]);
-      }
-      const seen = new Set();
-      for (const t of trades) {
-        const d = t.entryDiv;
-        if (!d) continue;
-        const key = d.side + '|' + d.prev + '|' + d.pivot + '|' + d.confirm;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const sideColor = d.side === 1 ? '#26a69a' : '#ef5350';
-        const items = [
-          { idx: d.prev, text: 'Prev pivot', shape: 'circle', color: '#8b949e' },
-          { idx: d.pivot, text: 'Div pivot', shape: 'circle', color: sideColor },
-          { idx: d.confirm, text: 'Confirm', shape: 'square', color: '#f59e0b' },
-        ];
-        for (const it of items) {
-          if (it.idx < lo + chartStart || it.idx >= lo + n) continue;
-          divMarkers.push({
-            time: epoch[it.idx - lo],
-            position: d.side === 1 ? 'belowBar' : 'aboveBar',
-            color: it.color,
-            shape: it.shape,
-            text: it.text,
-          });
-        }
-      }
-      divMarkers.sort((a, b) => a.time - b.time);
-    }
-    const divergenceChart = useDivergence
-      ? { period: p.div_rsi_period, pivot_width: p.div_pivot_width, points: divRsiPoints, markers: divMarkers }
-      : null;
-
     const markers = [];
     for (const t of trades) {
       const ei = t.entry_idx, xi = t.exit_idx;
       if (ei >= chartStart) markers.push({ time: epoch[ei], position: t.side === 'long' ? 'belowBar' : 'aboveBar', color: t.side === 'long' ? '#26a69a' : '#ef5350', shape: t.side === 'long' ? 'arrowUp' : 'arrowDown', text: t.side === 'long' ? 'L' : 'S' });
       if (xi >= chartStart) markers.push({ time: epoch[xi], position: t.side === 'long' ? 'aboveBar' : 'belowBar', color: '#8b949e', shape: 'circle', text: 'X' });
     }
-    for (const m of divMarkers) markers.push(m);
     markers.sort((a, b) => (a.time - b.time) || ((a.text === 'X' ? 1 : 0) - (b.text === 'X' ? 1 : 0)));
 
     const chart = {
-      bars, ema_series: emaSeries, rsi_series: rsiSeries, markers, divergence: divergenceChart,
+      bars, ema_series: emaSeries, rsi_series: rsiSeries, markers,
       chart_start_time: epoch[chartStart], chart_bars: chartBars,
       total_bars: n, truncated: chartStart > 0,
     };

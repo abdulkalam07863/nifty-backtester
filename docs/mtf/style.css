@@ -40,23 +40,8 @@
   font-size: 12px;
 }
 
-.div-tf-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 5px 8px;
-  margin-bottom: 9px;
-}
-
-.div-tf-grid .toggle {
-  margin: 0;
-  font-size: 11.5px;
-  color: var(--text);
-}
-
-#divMineStatus { white-space: pre-line; }
-.archive-box { margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(128,128,128,.25); }
-#divMineTable th.sortable, #timingTable th.sortable { cursor: pointer; user-select: none; }
-#divMineTable th.sortable:hover, #timingTable th.sortable:hover { text-decoration: underline; }
+#timingTable th.sortable { cursor: pointer; user-select: none; }
+#timingTable th.sortable:hover { text-decoration: underline; }
 
 tr.timing-best td { background: rgba(38, 166, 154, 0.12); }
 tr.timing-worst td { background: rgba(239, 83, 80, 0.12); }
