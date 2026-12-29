@@ -12,17 +12,18 @@
 
   const DEFAULT_PARAMS = {
     timeframe: '5m', direction: 'both', exit_mode: 'signal', use_prev_candle: false,
+    entry_time: 'all',
     no_overnight_carry: false,
     rsi_use1: false, rsi_tf1: '1D', rsi_period1: 14, rsi_op1: '>', rsi_long1: 60, rsi_short1: 60,
     rsi_use2: false, rsi_tf2: '240m', rsi_period2: 14, rsi_op2: '>', rsi_long2: 50, rsi_short2: 50,
     rsi_use3: false, rsi_tf3: '30m', rsi_period3: 14, rsi_op3: '>', rsi_long3: 50, rsi_short3: 50,
     rsi_use4: false, rsi_tf4: '15m', rsi_period4: 14, rsi_op4: '>', rsi_long4: 50, rsi_short4: 50,
     rsi_use5: false, rsi_tf5: '5m', rsi_period5: 14, rsi_op5: '>', rsi_long5: 50, rsi_short5: 50,
-    ema_use1: false, ema_tf1: '5m', ema_period1: 10,
-    ema_use2: false, ema_tf2: '15m', ema_period2: 20,
-    ema_use3: false, ema_tf3: '30m', ema_period3: 50,
-    ema_use4: false, ema_tf4: '60m', ema_period4: 100,
-    ema_use5: false, ema_tf5: '1D', ema_period5: 200,
+    ema_use1: false, ema_tf1: '5m', ema_period1: 10, ema_op1: '>',
+    ema_use2: false, ema_tf2: '15m', ema_period2: 20, ema_op2: '>',
+    ema_use3: false, ema_tf3: '30m', ema_period3: 50, ema_op3: '>',
+    ema_use4: false, ema_tf4: '60m', ema_period4: 100, ema_op4: '>',
+    ema_use5: false, ema_tf5: '1D', ema_period5: 200, ema_op5: '>',
     capital: 100000, qty: 1, slippage: 0,
     use_sl: false, sl_points: 50,
     use_target: false, target_points: 100,
@@ -30,10 +31,11 @@
   };
 
   const FIELD_IDS = ['timeframe', 'direction', 'start', 'end', 'exit_mode', 'use_prev_candle',
+    'entry_time',
     'no_overnight_carry'];
   for (let i = 1; i <= 5; i++) {
     FIELD_IDS.push('rsi_use' + i, 'rsi_tf' + i, 'rsi_period' + i, 'rsi_op' + i, 'rsi_long' + i, 'rsi_short' + i);
-    FIELD_IDS.push('ema_use' + i, 'ema_tf' + i, 'ema_period' + i);
+    FIELD_IDS.push('ema_use' + i, 'ema_tf' + i, 'ema_period' + i, 'ema_op' + i);
   }
   FIELD_IDS.push('capital', 'qty', 'slippage', 'use_sl', 'sl_points', 'use_target', 'target_points',
     'atr_trail_period', 'atr_trail_mult');
@@ -115,6 +117,36 @@
     return { start: start, end: end };
   }
 
+  function barTimeStr(epoch) {
+    const d = new Date(epoch * 1000);
+    return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
+  }
+  async function populateEntryTimes() {
+    const tf = $('timeframe').value;
+    const sel = $('entry_time');
+    if (!sel) return;
+    const prev = sel.value || 'all';
+    sel.innerHTML = '';
+    const allOpt = document.createElement('option');
+    allOpt.value = 'all'; allOpt.textContent = 'All times';
+    sel.appendChild(allOpt);
+    try {
+      const bars = await window.NiftyRsiEmaEngine.loadTimeframe(tf);
+      const firstDate = bars.dates[0];
+      const seen = new Set();
+      for (let i = 0; i < bars.n; i++) {
+        if (bars.dates[i] !== firstDate) break;
+        const t = barTimeStr(bars.epoch[i]);
+        if (seen.has(t)) continue;
+        seen.add(t);
+        const opt = document.createElement('option');
+        opt.value = t; opt.textContent = t;
+        sel.appendChild(opt);
+      }
+    } catch (e) {}
+    if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+    else sel.value = 'all';
+  }
   function applyDefaults() {
     const range = defaultRange();
     for (const key of FIELD_IDS) {
@@ -146,7 +178,7 @@
         if ($(f)) $(f).disabled = !rOn;
       });
       const eOn = !!($('ema_use' + i) && $('ema_use' + i).checked);
-      ['ema_tf' + i, 'ema_period' + i].forEach((f) => {
+      ['ema_tf' + i, 'ema_period' + i, 'ema_op' + i].forEach((f) => {
         if ($(f)) $(f).disabled = !eOn;
       });
     }
@@ -684,7 +716,8 @@
           ' (' + op + params['rsi_long' + i] + '/' + sop + params['rsi_short' + i] + ')');
       }
       if (params['ema_use' + i]) {
-        emaParts.push(tfLabel(params['ema_tf' + i]) + ':' + params['ema_period' + i]);
+        const op = params['ema_op' + i] || '>';
+        emaParts.push(tfLabel(params['ema_tf' + i]) + ':' + params['ema_period' + i] + ' (' + op + ')');
       }
     }
     $('metaLine').textContent =
@@ -728,6 +761,7 @@
       }
       $('dataChip').textContent = 'Data: ' + config.data_start + ' → ' + config.data_end;
       applyDefaults();
+      await populateEntryTimes();
     } catch (err) {
       showError('Could not load app data index: ' + err.message);
       setStatus('Error', 'err');
@@ -764,6 +798,7 @@
       if (el) el.addEventListener('change', updateDisabledInputs);
     }
     $('exit_mode').addEventListener('change', updateDisabledInputs);
+    $('timeframe').addEventListener('change', () => { populateEntryTimes(); });
 
     await runBacktest();
   }

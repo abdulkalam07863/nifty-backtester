@@ -50,6 +50,11 @@
             <option value="atr_trail">ATR trailing</option>
           </select>
         </label>
+        <label>Entry time (filter)
+          <select id="entry_time">
+            <option value="all">All times</option>
+          </select>
+        </label>
         <div class="filter-block">
           <label class="toggle"><input type="checkbox" id="use_prev_candle"><span>Previous candle H/L filter</span></label>
         </div>
@@ -623,8 +628,8 @@
 
 <script src="../static/vendor/lightweight-charts.standalone.production.js"></script>
 <script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
-<script src="engine.js?v=9"></script>
-<script src="app.js?v=11"></script>
+<script src="engine.js?v=10"></script>
+<script src="app.js?v=12"></script>
   <script src="div-miner.js?v=15"></script>
 </body>
 </html>

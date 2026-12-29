@@ -15,6 +15,7 @@
   const DEFAULTS = {
     timeframe: '5m', start: '2025-07-01', end: '2026-12-18',
     direction: 'both', exit_mode: 'signal', use_prev_candle: false,
+    entry_time: 'all',
     use_divergence: false, div_rsi_period: 14, div_pivot_width: 5,
     rsi_use1: false, rsi_tf1: '1D', rsi_period1: 14, rsi_long1: 50, rsi_short1: 50,
     rsi_use2: false, rsi_tf2: '240m', rsi_period2: 14, rsi_long2: 50, rsi_short2: 50,
@@ -342,6 +343,8 @@
     if (p.start > p.end) throw new Error('Start date must be on or before end date');
     if (!['both', 'long', 'short'].includes(p.direction)) throw new Error('Direction must be both, long or short');
     if (!['signal', 'atr_trail'].includes(p.exit_mode)) throw new Error('Exit rule must be signal or atr_trail');
+    p.entry_time = String(p.entry_time || 'all').trim().toLowerCase();
+    if (p.entry_time !== 'all' && !/^\d{2}:\d{2}$/.test(p.entry_time)) throw new Error('Entry time must be HH:MM or all');
     for (let i = 1; i <= 5; i++) {
       p['rsi_use' + i] = asBool(p['rsi_use' + i]);
       p['rsi_tf' + i] = normMtfTf(p['rsi_tf' + i]);
@@ -592,6 +595,11 @@
         entryDiv = null;
       }
       if (pendingEntry !== 0 && pos === 0) {
+        const entryAllowed = (p.entry_time === 'all' || p.entry_time === '' ||
+          (pad2(new Date(epoch[i] * 1000).getUTCHours()) + ':' + pad2(new Date(epoch[i] * 1000).getUTCMinutes())) === p.entry_time);
+        if (!entryAllowed) {
+          pendingEntry = 0; pendingDiv = null;
+        } else {
         pos = pendingEntry;
         entryDiv = pendingDiv;
         pendingDiv = null;
@@ -611,6 +619,7 @@
           trailPrice = 0;
         }
         pendingEntry = 0;
+        }
       }
 
       const _barGi = lo + i;

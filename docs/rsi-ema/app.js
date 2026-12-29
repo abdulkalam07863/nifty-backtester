@@ -12,6 +12,7 @@
 
   const DEFAULT_PARAMS = {
     timeframe: '5m', direction: 'both', exit_mode: 'signal', use_prev_candle: false,
+    entry_time: 'all',
     use_divergence: false, div_rsi_period: 14, div_pivot_width: 5,
     div_sl_points: 0, div_target_points: 0,
     no_overnight_carry: false,
@@ -32,6 +33,7 @@
   };
 
   const FIELD_IDS = ['timeframe', 'direction', 'start', 'end', 'exit_mode', 'use_prev_candle',
+    'entry_time',
     'use_divergence', 'div_rsi_period', 'div_pivot_width', 'div_sl_points', 'div_target_points',
     'no_overnight_carry'];
   for (let i = 1; i <= 5; i++) {
@@ -119,6 +121,36 @@
     return { start: start, end: end };
   }
 
+  function barTimeStr(epoch) {
+    const d = new Date(epoch * 1000);
+    return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
+  }
+  async function populateEntryTimes() {
+    const tf = $('timeframe').value;
+    const sel = $('entry_time');
+    if (!sel) return;
+    const prev = sel.value || 'all';
+    sel.innerHTML = '';
+    const allOpt = document.createElement('option');
+    allOpt.value = 'all'; allOpt.textContent = 'All times';
+    sel.appendChild(allOpt);
+    try {
+      const bars = await window.NiftyRsiEmaEngine.loadTimeframe(tf);
+      const firstDate = bars.dates[0];
+      const seen = new Set();
+      for (let i = 0; i < bars.n; i++) {
+        if (bars.dates[i] !== firstDate) break;
+        const t = barTimeStr(bars.epoch[i]);
+        if (seen.has(t)) continue;
+        seen.add(t);
+        const opt = document.createElement('option');
+        opt.value = t; opt.textContent = t;
+        sel.appendChild(opt);
+      }
+    } catch (e) {}
+    if ([...sel.options].some((o) => o.value === prev)) sel.value = prev;
+    else sel.value = 'all';
+  }
   function applyDefaults() {
     const range = defaultRange();
     for (const key of FIELD_IDS) {
@@ -799,6 +831,7 @@
       }
       $('dataChip').textContent = 'Data: ' + config.data_start + ' → ' + config.data_end;
       applyDefaults();
+      await populateEntryTimes();
     } catch (err) {
       showError('Could not load app data index: ' + err.message);
       setStatus('Error', 'err');
@@ -839,6 +872,7 @@
       if (el) el.addEventListener('change', updateDisabledInputs);
     }
     $('exit_mode').addEventListener('change', updateDisabledInputs);
+    $('timeframe').addEventListener('change', () => { populateEntryTimes(); });
 
     await runBacktest();
   }

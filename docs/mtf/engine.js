@@ -15,16 +15,17 @@
   const DEFAULTS = {
     timeframe: '5m', start: '2025-07-01', end: '2026-12-18',
     direction: 'both', exit_mode: 'signal', use_prev_candle: false,
+    entry_time: 'all',
     rsi_use1: false, rsi_tf1: '1D', rsi_period1: 14, rsi_op1: '>', rsi_long1: 60, rsi_short1: 60,
     rsi_use2: false, rsi_tf2: '240m', rsi_period2: 14, rsi_op2: '>', rsi_long2: 50, rsi_short2: 50,
     rsi_use3: false, rsi_tf3: '30m', rsi_period3: 14, rsi_op3: '>', rsi_long3: 50, rsi_short3: 50,
     rsi_use4: false, rsi_tf4: '15m', rsi_period4: 14, rsi_op4: '>', rsi_long4: 50, rsi_short4: 50,
     rsi_use5: false, rsi_tf5: '5m', rsi_period5: 14, rsi_op5: '>', rsi_long5: 50, rsi_short5: 50,
-    ema_use1: false, ema_tf1: '5m', ema_period1: 10,
-    ema_use2: false, ema_tf2: '15m', ema_period2: 20,
-    ema_use3: false, ema_tf3: '30m', ema_period3: 50,
-    ema_use4: false, ema_tf4: '60m', ema_period4: 100,
-    ema_use5: false, ema_tf5: '1D', ema_period5: 200,
+    ema_use1: false, ema_tf1: '5m', ema_period1: 10, ema_op1: '>',
+    ema_use2: false, ema_tf2: '15m', ema_period2: 20, ema_op2: '>',
+    ema_use3: false, ema_tf3: '30m', ema_period3: 50, ema_op3: '>',
+    ema_use4: false, ema_tf4: '60m', ema_period4: 100, ema_op4: '>',
+    ema_use5: false, ema_tf5: '1D', ema_period5: 200, ema_op5: '>',
     capital: 100000, qty: 1, slippage: 0,
     use_sl: false, sl_points: 50,
     use_target: false, target_points: 100,
@@ -340,6 +341,8 @@
     if (p.start > p.end) throw new Error('Start date must be on or before end date');
     if (!['both', 'long', 'short'].includes(p.direction)) throw new Error('Direction must be both, long or short');
     if (!['signal', 'atr_trail'].includes(p.exit_mode)) throw new Error('Exit rule must be signal or atr_trail');
+    p.entry_time = String(p.entry_time || 'all').trim().toLowerCase();
+    if (p.entry_time !== 'all' && !/^\d{2}:\d{2}$/.test(p.entry_time)) throw new Error('Entry time must be HH:MM or all');
     for (let i = 1; i <= 5; i++) {
       p['rsi_use' + i] = asBool(p['rsi_use' + i]);
       p['rsi_tf' + i] = normMtfTf(p['rsi_tf' + i]);
@@ -353,6 +356,8 @@
       p['ema_tf' + i] = normMtfTf(p['ema_tf' + i]);
       if (!INDICATOR_TFS.includes(p['ema_tf' + i])) throw new Error('Unsupported EMA ' + i + ' timeframe: ' + p['ema_tf' + i]);
       p['ema_period' + i] = asInt(p['ema_period' + i], 'EMA ' + i + ' period', 1, 500);
+      p['ema_op' + i] = String(p['ema_op' + i] || '>');
+      if (p['ema_op' + i] !== '>' && p['ema_op' + i] !== '<') throw new Error('EMA ' + i + ' operator must be > or <');
     }
     p.capital = asNum(p.capital, 'Capital', 1, 1e12);
     p.qty = asNum(p.qty, 'Lots', 0.0001, 1e9);
@@ -418,7 +423,7 @@
         const src = p['ema_tf' + i];
         const srcBars = await loadSourceBars(src);
         emaSlots.push({
-          slot: i, src: src, period: p['ema_period' + i],
+          slot: i, src: src, period: p['ema_period' + i], op: p['ema_op' + i],
           vals: mapIndicator(base, src, srcBars, 'ema', p['ema_period' + i]),
         });
       }
@@ -463,14 +468,23 @@
         }
         if (emaSlots.length) {
           const first = emaSlots[0].vals[lo + i];
-          if (!Number.isFinite(first) || !(c[i] > first)) lb = false;
-          if (!Number.isFinite(first) || !(c[i] < first)) sb = false;
+          const firstOp = emaSlots[0].op || '>';
+          if (!Number.isFinite(first)) { lb = false; sb = false; }
+          else {
+            const longFirstCond = firstOp === '>' ? (c[i] > first) : (c[i] < first);
+            const shortFirstCond = firstOp === '>' ? (c[i] < first) : (c[i] > first);
+            if (!longFirstCond) lb = false;
+            if (!shortFirstCond) sb = false;
+          }
           for (let k = 1; k < emaSlots.length; k++) {
             const prev = emaSlots[k - 1].vals[lo + i];
             const cur = emaSlots[k].vals[lo + i];
+            const op = emaSlots[k].op || '>';
             if (!Number.isFinite(prev) || !Number.isFinite(cur)) { lb = false; sb = false; break; }
-            if (!(prev > cur)) lb = false;
-            if (!(prev < cur)) sb = false;
+            const longCond = op === '>' ? (prev > cur) : (prev < cur);
+            const shortCond = op === '>' ? (prev < cur) : (prev > cur);
+            if (!longCond) lb = false;
+            if (!shortCond) sb = false;
           }
         }
         if (usePrevCandle) {
@@ -538,6 +552,11 @@
         pos = 0; entryLotSize = 0; slPrice = 0; targetPrice = 0; trailPrice = 0; pendingExit = false;
       }
       if (pendingEntry !== 0 && pos === 0) {
+        const entryAllowed = (p.entry_time === 'all' || p.entry_time === '' ||
+          (pad2(new Date(epoch[i] * 1000).getUTCHours()) + ':' + pad2(new Date(epoch[i] * 1000).getUTCMinutes())) === p.entry_time);
+        if (!entryAllowed) {
+          pendingEntry = 0;
+        } else {
         pos = pendingEntry;
         entryPrice = pos === 1 ? o[i] + slip : o[i] - slip;
         entryIdx = i; entryEpoch = epoch[i]; entryLotSize = niftyLotSize(epoch[i]);
@@ -555,6 +574,7 @@
           trailPrice = 0;
         }
         pendingEntry = 0;
+        }
       }
 
       const _barGi = lo + i;
