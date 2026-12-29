@@ -20,9 +20,9 @@
   const GH_INDEX_CACHE_KEY = 'niftyDivMiner.ghIndex';
   const ALL_TFS = ['1m', '2m', '3m', '5m', '10m', '15m', '30m', '60m', '1D'];
   const RF_MIN = 1.1;
+  // Each timeframe keeps its own top sets. Dropped sets go to the GitHub archive.
   const MAX_PER_TF = 5;
   const MAX_FAILED_PER_TF = 5;
-  const MAX_TOTAL = 5;
   const RANDOM_WHEN_EMPTY = 20;
   const RANDOM_TOPUP = 8;
   const CHILDREN_PER_ENTRY = 24;
@@ -117,13 +117,18 @@
       seen.add(key);
       keep.push(e);
     }
-    if (keep.length > MAX_TOTAL) {
-      keep.sort((a, b) => scoreOfEntry(b) - scoreOfEntry(a));
-      for (const e of keep.slice(MAX_TOTAL)) drop.push(e);
-      keep.length = MAX_TOTAL;
+    // Keep the best sets for each timeframe. Extra sets stay in the archive.
+    keep.sort((a, b) => scoreOfEntry(b) - scoreOfEntry(a));
+    const perTf = new Map();
+    const finalKeep = [];
+    for (const e of keep) {
+      const n = (perTf.get(e.tf) || 0) + 1;
+      if (n > MAX_PER_TF) { drop.push(e); continue; }
+      perTf.set(e.tf, n);
+      finalKeep.push(e);
     }
-    if (keep.length !== saved.length) {
-      saved = keep;
+    if (finalKeep.length !== saved.length) {
+      saved = finalKeep;
       persist();
     }
     drop.forEach(enqueueArchive);
@@ -625,13 +630,6 @@
     saved = saved.filter((e) => e.tf !== tf || keep.has(e.id));
   }
 
-  function pruneGlobal() {
-    if (saved.length <= MAX_TOTAL) return;
-    saved.sort((a, b) => scoreOfEntry(b) - scoreOfEntry(a));
-    saved.slice(MAX_TOTAL).forEach(enqueueArchive);
-    saved = saved.slice(0, MAX_TOTAL);
-  }
-
   function addToSaved(cand, base) {
     const id = cand.tf + '|' + sigOf(cand.genome) + '@' + base.start + '..' + base.end;
     const resultSig = resultKeyOfStats(cand.stats);
@@ -661,7 +659,6 @@
     }
     enqueueArchive(entry);
     pruneTf(cand.tf);
-    pruneGlobal();
     persist();
     scheduleRender();
     return true;
@@ -858,7 +855,7 @@
       const failed = (failedByTf.get(tf) || []).slice(0, FAILED_PER_TF);
       for (let fi = 0; fi < failed.length && !stopRequested; fi++) {
         const f = failed[fi];
-        updateProgress(tf, 'refining failed set ' + (fi + 1) + '/' + failed.length);
+        updateProgress(tf, 'refining near-miss set ' + (fi + 1) + '/' + failed.length);
         const parentParams = genomeToParams(f.genome, ctx.base, tf);
         await refineEntry(f.genome, summarize(f.genome, tf) + ' (failed)', f.stats, parentParams,
           tfCtx, seen, CHILDREN_PER_FAILED, true);
