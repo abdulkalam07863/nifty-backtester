@@ -21,11 +21,11 @@
     rsi_use3: false, rsi_tf3: '30m', rsi_period3: 14, rsi_long3: 50, rsi_short3: 50,
     rsi_use4: false, rsi_tf4: '15m', rsi_period4: 14, rsi_long4: 50, rsi_short4: 50,
     rsi_use5: false, rsi_tf5: '5m', rsi_period5: 14, rsi_long5: 50, rsi_short5: 50,
-    ema_use1: false, ema_tf1: '5m', ema_period1: 10,
-    ema_use2: false, ema_tf2: '15m', ema_period2: 20,
-    ema_use3: false, ema_tf3: '30m', ema_period3: 50,
-    ema_use4: false, ema_tf4: '60m', ema_period4: 100,
-    ema_use5: false, ema_tf5: '1D', ema_period5: 200,
+    ema_use1: false, ema_tf1: '5m', ema_period1: 10, ema_op1: '>',
+    ema_use2: false, ema_tf2: '15m', ema_period2: 20, ema_op2: '>',
+    ema_use3: false, ema_tf3: '30m', ema_period3: 50, ema_op3: '>',
+    ema_use4: false, ema_tf4: '60m', ema_period4: 100, ema_op4: '>',
+    ema_use5: false, ema_tf5: '1D', ema_period5: 200, ema_op5: '>',
     capital: 100000, qty: 1, slippage: 0,
     use_sl: false, sl_points: 50,
     use_target: false, target_points: 100,
@@ -38,7 +38,7 @@
     'no_overnight_carry'];
   for (let i = 1; i <= 5; i++) {
     FIELD_IDS.push('rsi_use' + i, 'rsi_tf' + i, 'rsi_period' + i, 'rsi_long' + i, 'rsi_short' + i);
-    FIELD_IDS.push('ema_use' + i, 'ema_tf' + i, 'ema_period' + i);
+    FIELD_IDS.push('ema_use' + i, 'ema_tf' + i, 'ema_period' + i, 'ema_op' + i);
   }
   FIELD_IDS.push('capital', 'qty', 'slippage', 'use_sl', 'sl_points', 'use_target', 'target_points',
     'atr_trail_period', 'atr_trail_mult');
@@ -182,7 +182,7 @@
         if ($(f)) $(f).disabled = !rOn;
       });
       const eOn = !!($('ema_use' + i) && $('ema_use' + i).checked);
-      ['ema_tf' + i, 'ema_period' + i].forEach((f) => {
+      ['ema_tf' + i, 'ema_period' + i, 'ema_op' + i].forEach((f) => {
         if ($(f)) $(f).disabled = !eOn;
       });
     }
@@ -776,21 +776,30 @@
     $('pageTitle').textContent = 'NIFTY 50 · ' + tf + ' RSI + EMA backtest';
 
     const rsiParts = [];
-    const emaParts = [];
+    const emaSlots = [];
     for (let i = 1; i <= 5; i++) {
       if (params['rsi_use' + i]) {
         rsiParts.push(tfLabel(params['rsi_tf' + i]) + ' ' + params['rsi_period' + i] +
           ' (>' + params['rsi_long' + i] + '/<' + params['rsi_short' + i] + ')');
       }
       if (params['ema_use' + i]) {
-        emaParts.push(tfLabel(params['ema_tf' + i]) + ':' + params['ema_period' + i]);
+        emaSlots.push({ tf: params['ema_tf' + i], period: params['ema_period' + i], op: params['ema_op' + i] || '>' });
       }
+    }
+    let emaDesc = 'off';
+    if (emaSlots.length) {
+      const chain = ['close'];
+      emaSlots.forEach((s, idx) => {
+        chain.push(s.op);
+        chain.push('EMA' + (idx + 1) + '(' + tfLabel(s.tf) + ':' + s.period + ')');
+      });
+      emaDesc = chain.join(' ');
     }
     $('metaLine').textContent =
       'Tested ' + meta.bars_tested.toLocaleString('en-IN') + ' bars from ' + meta.first_bar +
       ' to ' + meta.last_bar +
       ' · RSI ' + (rsiParts.length ? rsiParts.join(' + ') : 'off') +
-      ' · EMA ' + (emaParts.length ? emaParts.join(' > ') : 'off') +
+      ' · EMA ' + emaDesc +
       ' · Exit ' + (params.exit_mode === 'atr_trail' ? 'ATR trailing' : 'signal exit') +
       (params.use_prev_candle ? ' · Prev candle H/L filter on' : '') +
       (params.use_divergence ? ' · RSI divergence on (RSI ' + params.div_rsi_period + ', pivot ' + params.div_pivot_width +

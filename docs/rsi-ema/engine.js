@@ -22,11 +22,11 @@
     rsi_use3: false, rsi_tf3: '30m', rsi_period3: 14, rsi_long3: 50, rsi_short3: 50,
     rsi_use4: false, rsi_tf4: '15m', rsi_period4: 14, rsi_long4: 50, rsi_short4: 50,
     rsi_use5: false, rsi_tf5: '5m', rsi_period5: 14, rsi_long5: 50, rsi_short5: 50,
-    ema_use1: false, ema_tf1: '5m', ema_period1: 10,
-    ema_use2: false, ema_tf2: '15m', ema_period2: 20,
-    ema_use3: false, ema_tf3: '30m', ema_period3: 50,
-    ema_use4: false, ema_tf4: '60m', ema_period4: 100,
-    ema_use5: false, ema_tf5: '1D', ema_period5: 200,
+    ema_use1: false, ema_tf1: '5m', ema_period1: 10, ema_op1: '>',
+    ema_use2: false, ema_tf2: '15m', ema_period2: 20, ema_op2: '>',
+    ema_use3: false, ema_tf3: '30m', ema_period3: 50, ema_op3: '>',
+    ema_use4: false, ema_tf4: '60m', ema_period4: 100, ema_op4: '>',
+    ema_use5: false, ema_tf5: '1D', ema_period5: 200, ema_op5: '>',
     capital: 100000, qty: 1, slippage: 0,
     use_sl: false, sl_points: 50,
     use_target: false, target_points: 100,
@@ -356,6 +356,8 @@
       p['ema_tf' + i] = normMtfTf(p['ema_tf' + i]);
       if (!INDICATOR_TFS.includes(p['ema_tf' + i])) throw new Error('Unsupported EMA ' + i + ' timeframe: ' + p['ema_tf' + i]);
       p['ema_period' + i] = asInt(p['ema_period' + i], 'EMA ' + i + ' period', 1, 500);
+      p['ema_op' + i] = String(p['ema_op' + i] || '>');
+      if (p['ema_op' + i] !== '>' && p['ema_op' + i] !== '<') throw new Error('EMA ' + i + ' operator must be > or <');
     }
     p.capital = asNum(p.capital, 'Capital', 1, 1e12);
     p.qty = asNum(p.qty, 'Lots', 0.0001, 1e9);
@@ -461,7 +463,7 @@
         const src = p['ema_tf' + i];
         const srcBars = await loadSourceBars(src);
         emaSlots.push({
-          slot: i, src: src, period: p['ema_period' + i],
+          slot: i, src: src, period: p['ema_period' + i], op: p['ema_op' + i],
           vals: mapIndicator(base, src, srcBars, 'ema', p['ema_period' + i]),
         });
       }
@@ -514,14 +516,23 @@
         }
         if (emaSlots.length) {
           const first = emaSlots[0].vals[lo + i];
-          if (!Number.isFinite(first) || !(c[i] > first)) lb = false;
-          if (!Number.isFinite(first) || !(c[i] < first)) sb = false;
+          const firstOp = emaSlots[0].op || '>';
+          if (!Number.isFinite(first)) { lb = false; sb = false; }
+          else {
+            const longFirstCond = firstOp === '>' ? (c[i] > first) : (c[i] < first);
+            const shortFirstCond = firstOp === '>' ? (c[i] < first) : (c[i] > first);
+            if (!longFirstCond) lb = false;
+            if (!shortFirstCond) sb = false;
+          }
           for (let k = 1; k < emaSlots.length; k++) {
             const prev = emaSlots[k - 1].vals[lo + i];
             const cur = emaSlots[k].vals[lo + i];
+            const op = emaSlots[k].op || '>';
             if (!Number.isFinite(prev) || !Number.isFinite(cur)) { lb = false; sb = false; break; }
-            if (!(prev > cur)) lb = false;
-            if (!(prev < cur)) sb = false;
+            const longCond = op === '>' ? (prev > cur) : (prev < cur);
+            const shortCond = op === '>' ? (prev < cur) : (prev > cur);
+            if (!longCond) lb = false;
+            if (!shortCond) sb = false;
           }
         }
         if (usePrevCandle) {
