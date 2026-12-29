@@ -52,6 +52,7 @@
   let cycleRuns = 0;
   let totalRuns = 0;
   let failedByTf = new Map();
+  let cycleRefined = 0;
   let renderPending = false;
   let sortKey = 'tf';
   let sortDir = 'asc';
@@ -217,21 +218,38 @@
     try { data = await res.json(); } catch (e) { data = null; }
     return { ok: res.ok, status: res.status, data: data };
   }
+  function ghErrorText(r, fallback) {
+    const msg = r && r.data && r.data.message ? r.data.message : (fallback || 'request failed');
+    return 'GitHub ' + (r ? r.status : '?') + ': ' + msg;
+  }
+  function tokenHint() {
+    return ' (check that the token is fine-grained for ' + GH_OWNER + '/' + GH_REPO +
+      ' with Contents read and write)';
+  }
   async function ghEnsureBranch() {
     if (archiveBranchOk) return true;
     const base = '/repos/' + GH_OWNER + '/' + GH_REPO;
     const chk = await ghRequest('GET', base + '/git/ref/heads/' + GH_BRANCH);
     if (chk.ok) { archiveBranchOk = true; return true; }
     if (chk.status === 401 || chk.status === 403) {
-      const msg = chk.data && chk.data.message ? chk.data.message : 'token rejected';
-      throw new Error('GitHub ' + chk.status + ': ' + msg);
+      throw new Error(ghErrorText(chk, 'token rejected') + tokenHint());
     }
     const main = await ghRequest('GET', base + '/git/ref/heads/main');
-    if (!main.ok || !main.data || !main.data.object) return false;
+    if (!main.ok || !main.data || !main.data.object) {
+      throw new Error(ghErrorText(main.ok ? chk : main, 'could not open the ' + GH_BRANCH + ' branch') +
+        tokenHint());
+    }
     const made = await ghRequest('POST', base + '/git/refs', {
       ref: 'refs/heads/' + GH_BRANCH, sha: main.data.object.sha,
     });
-    if (!made.ok && made.status !== 422) return false;
+    if (!made.ok) {
+      // Another writer may have created the branch first. Check before failing.
+      if (made.status === 422) {
+        const again = await ghRequest('GET', base + '/git/ref/heads/' + GH_BRANCH);
+        if (again.ok) { archiveBranchOk = true; return true; }
+      }
+      throw new Error(ghErrorText(made, 'could not create the ' + GH_BRANCH + ' branch') + tokenHint());
+    }
     archiveBranchOk = true;
     return true;
   }
@@ -239,7 +257,8 @@
     const r = await ghRequest('GET', '/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/' + path +
       '?ref=' + encodeURIComponent(GH_BRANCH));
     if (r.ok && r.data && r.data.sha) return r.data.sha;
-    return null;
+    if (r.status === 404) return null;
+    throw new Error(ghErrorText(r, 'could not read ' + path) + tokenHint());
   }
   async function ghPutFile(path, contentObj, message, sha) {
     const body = {
@@ -600,11 +619,58 @@
     if (ghToken) { enqueueAllSaved(); flushArchive(); }
   }
 
+  function exitText(p) {
+    if (String(p.exit_mode) === 'atr_trail') {
+      return 'ATR trail ' + p.atr_trail_period + '×' + p.atr_trail_mult;
+    }
+    return 'opposite divergence exit';
+  }
+  // List the parameters that changed from the parent to the child.
+  function paramChanges(oldParams, newParams) {
+    const op = oldParams || {};
+    const np = newParams || {};
+    const out = [];
+    const dirText = (d) => (String(d) === 'both' || !d ? 'long & short' : String(d));
+    if (Number(op.div_rsi_period) !== Number(np.div_rsi_period)) {
+      out.push('RSI ' + op.div_rsi_period + ' → ' + np.div_rsi_period);
+    }
+    if (Number(op.div_pivot_width) !== Number(np.div_pivot_width)) {
+      out.push('Pivot ' + op.div_pivot_width + ' → ' + np.div_pivot_width);
+    }
+    if (String(op.direction || 'both') !== String(np.direction || 'both')) {
+      out.push('Side ' + dirText(op.direction) + ' → ' + dirText(np.direction));
+    }
+    if (String(op.exit_mode || 'signal') !== String(np.exit_mode || 'signal')) {
+      out.push('Exit ' + exitText(op) + ' → ' + exitText(np));
+    } else if (String(np.exit_mode) === 'atr_trail' &&
+      (Number(op.atr_trail_period) !== Number(np.atr_trail_period) ||
+        Number(op.atr_trail_mult) !== Number(np.atr_trail_mult))) {
+      out.push('ATR trail ' + op.atr_trail_period + '×' + op.atr_trail_mult + ' → ' +
+        np.atr_trail_period + '×' + np.atr_trail_mult);
+    }
+    if (!!op.use_prev_candle !== !!np.use_prev_candle) {
+      out.push('Prev candle ' + (op.use_prev_candle ? 'on' : 'off') + ' → ' +
+        (np.use_prev_candle ? 'on' : 'off'));
+    }
+    const osl = effectiveSl(op), nsl = effectiveSl(np);
+    if (Number(osl) !== Number(nsl) || (osl === null) !== (nsl === null)) {
+      out.push('SL ' + (osl === null ? 'off' : fmtPlain(osl, 0)) + ' → ' +
+        (nsl === null ? 'off' : fmtPlain(nsl, 0)));
+    }
+    const otgt = effectiveTgt(op), ntgt = effectiveTgt(np);
+    if (Number(otgt) !== Number(ntgt) || (otgt === null) !== (ntgt === null)) {
+      out.push('Target ' + (otgt === null ? 'off' : fmtPlain(otgt, 0)) + ' → ' +
+        (ntgt === null ? 'off' : fmtPlain(ntgt, 0)));
+    }
+    return out;
+  }
+
   function refineInfo(parentSummary, oldStats, oldParams, newStats, newParams) {
     const op = oldParams || {};
     const np = newParams || {};
     return {
       parentSummary: parentSummary || '',
+      changes: paramChanges(op, np),
       oldSl: effectiveSl(op),
       newSl: effectiveSl(np),
       oldTgt: effectiveTgt(op),
@@ -749,8 +815,7 @@
       if (better) {
         const fromSummary = summarize(curG, ctx.tf);
         c.refine = refineInfo(fromSummary, curStats, curParams, c.stats, c.params);
-        addToSaved(c, ctx.base);
-        improved++;
+        if (addToSaved(c, ctx.base)) improved++;
         curG = c.genome; curStats = c.stats; curParams = c.params; curScore = c.score;
       }
     }
@@ -773,14 +838,21 @@
       if (stopRequested || tried >= children) break;
       const dom = DOMAINS[key];
       const cur = curG[key];
-      const at = dom.indexOf(cur);
-      if (at < 0 || dom.length < 2) continue;
+      if (dom.length < 2) continue;
       // ATR values do nothing without the ATR trail exit.
       if ((key === 'atrMult' || key === 'atrPeriod') && curG.exitMode !== 'atr_trail') continue;
-      const vals = dom.map((v, i) => ({ v: v, d: Math.min(Math.abs(i - at), dom.length - Math.abs(i - at)) }))
-        .filter((x) => x.v !== cur)
-        .sort((a, b) => a.d - b.d)
-        .map((x) => x.v);
+      // Stop and target can hold a value derived from losses that is not in the list.
+      // Order the list by distance from the current value in that case.
+      const curAt = dom.indexOf(cur);
+      const numericKey = key === 'sl' || key === 'tgt';
+      const dist = numericKey
+        ? (v) => Math.abs(Number(v) - Number(cur))
+        : (v) => {
+            if (curAt < 0) return 0;
+            const i = dom.indexOf(v);
+            return Math.min(Math.abs(i - curAt), dom.length - Math.abs(i - curAt));
+          };
+      const vals = dom.filter((v) => v !== cur).sort((a, b) => dist(a) - dist(b));
       for (const v of vals) {
         if (stopRequested || tried >= children) break;
         await tryChild(Object.assign({}, curG, { [key]: v }));
@@ -789,9 +861,13 @@
     }
 
     // 3. If runs remain, try random mixes of the best set so far.
-    while (!stopRequested && tried < children) {
+    // Guard the loop: a mix that was already tried is skipped and does not add to tried.
+    let mixTries = 0;
+    const maxMixTries = Math.max(20, children * 8);
+    while (!stopRequested && tried < children && mixTries < maxMixTries) {
+      mixTries++;
       await tryChild(mutate(curG));
-      if (tried % 2 === 0) await yieldUi();
+      if (mixTries % 2 === 0) await yieldUi();
     }
     return { improved: improved, tried: tried };
   }
@@ -819,12 +895,14 @@
       return b ? tf + ' ' + fmtNum(b.stats.return_pct, 1) + '% / ' + b.stats.trades + ' trades' : null;
     }).filter(Boolean);
     return 'Cycle ' + cycle + ' done · ' + totalRuns + ' total runs · ' + saved.length + ' saved' +
+      (cycleRefined ? ' · refined +' + cycleRefined : '') +
       (parts.length ? ' · best: ' + parts.join(', ') : '');
   }
 
   async function runCycle(ctx, tfs) {
     cycle++;
     cycleRuns = 0;
+    cycleRefined = 0;
     const seen = new Set();
     for (const tf of tfs) {
       if (stopRequested) break;
@@ -847,7 +925,9 @@
       for (let ei = 0; ei < entries.length && !stopRequested; ei++) {
         const e = entries[ei];
         updateProgress(tf, 'scanning losses of saved set ' + (ei + 1) + '/' + entries.length);
-        await refineEntry(e.genome, e.summary, e.stats, e.params, tfCtx, seen, CHILDREN_PER_ENTRY, false);
+        const r = await refineEntry(e.genome, e.summary, e.stats, e.params, tfCtx, seen,
+          CHILDREN_PER_ENTRY, false);
+        if (r && r.improved) cycleRefined += r.improved;
         await yieldUi();
       }
 
@@ -857,8 +937,9 @@
         const f = failed[fi];
         updateProgress(tf, 'refining near-miss set ' + (fi + 1) + '/' + failed.length);
         const parentParams = genomeToParams(f.genome, ctx.base, tf);
-        await refineEntry(f.genome, summarize(f.genome, tf) + ' (failed)', f.stats, parentParams,
-          tfCtx, seen, CHILDREN_PER_FAILED, true);
+        const rf = await refineEntry(f.genome, summarize(f.genome, tf) + ' (failed)', f.stats,
+          parentParams, tfCtx, seen, CHILDREN_PER_FAILED, true);
+        if (rf && rf.improved) cycleRefined += rf.improved;
         await yieldUi();
       }
     }
@@ -963,8 +1044,11 @@
       const show = (v) => (v === null || v === undefined || v === '' || Number.isNaN(Number(v))) ? '—' : fmt(v);
       return show(a) + ' → ' + show(b);
     };
-    return 'SL ' + pair(r.oldSl, r.newSl, (v) => fmtPlain(v, 0)) +
-      ' · Target ' + pair(r.oldTgt, r.newTgt, (v) => fmtPlain(v, 0)) + '\n' +
+    const changeLine = (r.changes && r.changes.length)
+      ? r.changes.join(' · ')
+      : 'SL ' + pair(r.oldSl, r.newSl, (v) => fmtPlain(v, 0)) +
+        ' · Target ' + pair(r.oldTgt, r.newTgt, (v) => fmtPlain(v, 0));
+    return changeLine + '\n' +
       'Losses ' + pair(r.oldLosses, r.newLosses, (v) => String(Math.round(Number(v) || 0))) +
       ' · Win ' + pair(r.oldWinRate, r.newWinRate, (v) => fmtPlain(v, 1) + '%') + '\n' +
       'Avg loss ' + pair(r.oldAvgLoss, r.newAvgLoss, (v) => fmtPlain(v, 0)) +
