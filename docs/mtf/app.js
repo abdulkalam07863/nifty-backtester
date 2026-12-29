@@ -185,7 +185,6 @@
       ['capital', 'Capital'], ['qty', 'Lots'], ['slippage', 'Slippage'],
       ['sl_points', 'Stop loss (points)'], ['target_points', 'Target (points)'],
       ['atr_trail_period', 'ATR trail period'], ['atr_trail_mult', 'ATR trail multiplier'],
-      ['div_rsi_period', 'Divergence RSI period'], ['div_pivot_width', 'Divergence pivot width'],
     ];
     for (let i = 1; i <= 5; i++) {
       nums.push(['rsi_period' + i, 'RSI ' + i + ' period']);
@@ -199,11 +198,7 @@
     if (p.capital <= 0) return 'Capital must be positive.';
     if (p.qty <= 0) return 'Lots must be positive.';
     if (p.slippage < 0) return 'Slippage cannot be negative.';
-    if (p.div_rsi_period < 2 || p.div_rsi_period > 100) return 'Divergence RSI period must be between 2 and 100.';
-    if (p.div_pivot_width < 1 || p.div_pivot_width > 50) return 'Divergence pivot width must be between 1 and 50.';
-    if (p.div_sl_points < 0 || p.div_sl_points > 100000) return 'Divergence stop loss must be between 0 and 100000.';
-    if (p.div_target_points < 0 || p.div_target_points > 100000) return 'Divergence target must be between 0 and 100000.';
-    let any = !!p.use_prev_candle || !!p.use_divergence;
+    let any = !!p.use_prev_candle;
     for (let i = 1; i <= 5; i++) {
       if (p['rsi_use' + i] || p['ema_use' + i]) any = true;
     }
