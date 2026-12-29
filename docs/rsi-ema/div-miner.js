@@ -81,7 +81,9 @@
   }
   function isRuined(s) {
     if (!s) return false;
-    return Number(s.max_drawdown_pct) <= -100 || !(Number(s.final_equity) > 0);
+    if (Number(s.max_drawdown_pct) <= -100) return true;
+    if (s.final_equity !== undefined && s.final_equity !== null) return !(Number(s.final_equity) > 0);
+    return false;
   }
   // Remove sets that wiped the account and copies with the same trade result.
   function cleanSaved() {
@@ -234,6 +236,7 @@
       win_rate: s.win_rate, profit_factor: s.profit_factor, avg_trade: s.avg_trade,
       avg_win: s.avg_win, avg_loss: s.avg_loss,
       wins: s.wins, losses: s.losses, buy_hold_pct: s.buy_hold_pct,
+      final_equity: s.final_equity,
     };
   }
   function scoreOfEntry(e) { return Number(e && e.score) || 0; }
