@@ -71,7 +71,7 @@
         <div class="filter-block">
           <label class="toggle"><input type="checkbox" id="no_overnight_carry"><span>No overnight carry (exit at day close)</span></label>
         </div>
-        <p class="hint">Signals use the bar close. Orders fill at the next bar open. Long: EMA slope is at or above +Slope angle. Short: EMA slope is at or below −Slope angle. EMA and slope come from closed candles of the EMA timeframe. When Previous candle H/L filter is on, long also needs close above the previous candle high, and short needs close below the previous candle low.</p>
+        <p class="hint">Signals use the bar close. Orders fill at the next bar open. Long: EMA slope is at or above +Slope angle long. Short: EMA slope is at or below −Slope angle short. EMA and slope come from closed candles of the EMA timeframe. When Previous candle H/L filter is on, long also needs close above the previous candle high, and short needs close below the previous candle low.</p>
       </section>
 
       <section class="control-group">
@@ -100,9 +100,15 @@
           <label>Slope lookback (bars)
             <input type="number" id="slope_lookback" step="1" min="1" max="100" value="5">
           </label>
-          <label>Slope angle (°)
+          <label>Slope angle long (°)
             <input type="number" id="slope_angle" step="0.1" min="0" max="89" value="15">
           </label>
+        </div>
+        <div class="row two">
+          <label>Slope angle short (°)
+            <input type="number" id="slope_angle_short" step="0.1" min="0" max="89" value="15">
+          </label>
+          <label>&nbsp;</label>
         </div>
       </section>
 
@@ -281,7 +287,7 @@
 
 <script src="../static/vendor/lightweight-charts.standalone.production.js"></script>
 <script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
-<script src="engine.js?v=1"></script>
-<script src="app.js?v=1"></script>
+<script src="engine.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

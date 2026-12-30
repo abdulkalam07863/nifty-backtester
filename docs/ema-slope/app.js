@@ -14,7 +14,7 @@
     timeframe: '5m', direction: 'both', exit_mode: 'signal', use_prev_candle: false,
     entry_time: 'all',
     no_overnight_carry: false,
-    ema_tf1: '5m', ema_period1: 20, slope_lookback: 5, slope_angle: 15,
+    ema_tf1: '5m', ema_period1: 20, slope_lookback: 5, slope_angle: 15, slope_angle_short: 15,
     capital: 100000, qty: 1, slippage: 0,
     use_sl: false, sl_points: 50,
     use_target: false, target_points: 100,
@@ -23,11 +23,11 @@
 
   const FIELD_IDS = ['timeframe', 'direction', 'start', 'end', 'exit_mode', 'use_prev_candle',
     'entry_time', 'no_overnight_carry',
-    'ema_tf1', 'ema_period1', 'slope_lookback', 'slope_angle',
+    'ema_tf1', 'ema_period1', 'slope_lookback', 'slope_angle', 'slope_angle_short',
     'capital', 'qty', 'slippage', 'use_sl', 'sl_points', 'use_target', 'target_points',
     'atr_trail_period', 'atr_trail_mult'];
 
-  const NUMERIC = new Set(['ema_period1', 'slope_lookback', 'slope_angle',
+  const NUMERIC = new Set(['ema_period1', 'slope_lookback', 'slope_angle', 'slope_angle_short',
     'capital', 'qty', 'slippage', 'sl_points', 'target_points', 'atr_trail_period', 'atr_trail_mult']);
   const BOOLS = new Set(['use_sl', 'use_target', 'use_prev_candle', 'no_overnight_carry']);
 
@@ -178,7 +178,8 @@
       ['sl_points', 'Stop loss (points)'], ['target_points', 'Target (points)'],
       ['atr_trail_period', 'ATR trail period'], ['atr_trail_mult', 'ATR trail multiplier'],
       ['ema_period1', 'EMA period'], ['slope_lookback', 'Slope lookback'],
-      ['slope_angle', 'Slope angle'],
+      ['slope_angle', 'Slope angle long'],
+      ['slope_angle_short', 'Slope angle short'],
     ];
     for (const [k, label] of nums) {
       if (!Number.isFinite(p[k])) return label + ' must be a number.';
@@ -188,7 +189,8 @@
     if (p.slippage < 0) return 'Slippage cannot be negative.';
     if (p.ema_period1 < 1) return 'EMA period must be at least 1.';
     if (p.slope_lookback < 1) return 'Slope lookback must be at least 1.';
-    if (p.slope_angle < 0 || p.slope_angle > 89) return 'Slope angle must be between 0 and 89 degrees.';
+    if (p.slope_angle < 0 || p.slope_angle > 89) return 'Slope angle long must be between 0 and 89 degrees.';
+    if (p.slope_angle_short < 0 || p.slope_angle_short > 89) return 'Slope angle short must be between 0 and 89 degrees.';
     return null;
   }
 
@@ -329,16 +331,18 @@
       if (!firstSlope) firstSlope = series;
       slopeLegend.push({
         color: '#f59e0b',
-        label: 'Slope · ' + tfLabel(s.tf) + ' · EMA ' + s.period + ' · ' + s.lookback + ' bars (±' + s.angle + '°)',
+        label: 'Slope · ' + tfLabel(s.tf) + ' · EMA ' + s.period + ' · ' + s.lookback + ' bars (long ≥ +' + s.angle + '°, short ≤ -' + (s.angle_short != null ? s.angle_short : s.angle) + '°)',
       });
     }
     if (firstSlope) {
+      const longAngle = chartData.slope_series[0].angle;
+      const shortAngle = (chartData.slope_series[0].angle_short != null ? chartData.slope_series[0].angle_short : longAngle);
       firstSlope.createPriceLine({
-        price: chartData.slope_series[0].angle, color: '#26a69a', lineWidth: 1,
+        price: longAngle, color: '#26a69a', lineWidth: 1,
         lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: 'Long',
       });
       firstSlope.createPriceLine({
-        price: -chartData.slope_series[0].angle, color: '#ef5350', lineWidth: 1,
+        price: -shortAngle, color: '#ef5350', lineWidth: 1,
         lineStyle: LightweightCharts.LineStyle.Dashed, axisLabelVisible: true, title: 'Short',
       });
       firstSlope.createPriceLine({
@@ -680,7 +684,7 @@
       'Tested ' + meta.bars_tested.toLocaleString('en-IN') + ' bars from ' + meta.first_bar +
       ' to ' + meta.last_bar +
       ' · EMA ' + tfLabel(params.ema_tf1) + ':' + params.ema_period1 +
-      ' · Slope ' + params.slope_lookback + ' bars, ±' + params.slope_angle + '°' +
+      ' · Slope ' + params.slope_lookback + ' bars, long ≥ +' + params.slope_angle + '°, short ≤ -' + params.slope_angle_short + '°' +
       ' · Exit ' + (params.exit_mode === 'atr_trail' ? 'ATR trailing' : 'signal exit') +
       (params.use_prev_candle ? ' · Prev candle H/L filter on' : '');
 

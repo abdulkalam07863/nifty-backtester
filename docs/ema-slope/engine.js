@@ -18,7 +18,7 @@
     timeframe: '5m', start: '2025-07-01', end: '2026-12-18',
     direction: 'both', exit_mode: 'signal', use_prev_candle: false,
     entry_time: 'all',
-    ema_tf1: '5m', ema_period1: 20, slope_lookback: 5, slope_angle: 15,
+    ema_tf1: '5m', ema_period1: 20, slope_lookback: 5, slope_angle: 15, slope_angle_short: 15,
     capital: 100000, qty: 1, slippage: 0,
     use_sl: false, sl_points: 50,
     use_target: false, target_points: 100,
@@ -381,7 +381,8 @@
     if (!INDICATOR_TFS.includes(p.ema_tf1)) throw new Error('Unsupported EMA timeframe: ' + p.ema_tf1);
     p.ema_period1 = asInt(p.ema_period1, 'EMA period', 1, 500);
     p.slope_lookback = asInt(p.slope_lookback, 'Slope lookback (bars)', 1, 100);
-    p.slope_angle = asNum(p.slope_angle, 'Slope angle (degrees)', 0, 89);
+    p.slope_angle = asNum(p.slope_angle, 'Slope angle long (degrees)', 0, 89);
+    p.slope_angle_short = asNum(p.slope_angle_short, 'Slope angle short (degrees)', 0, 89);
     p.capital = asNum(p.capital, 'Capital', 1, 1e12);
     p.qty = asNum(p.qty, 'Lots', 0.0001, 1e9);
     p.slippage = asNum(p.slippage, 'Slippage', 0, 10000);
@@ -458,12 +459,13 @@
     const usePrevCandle = !!p.use_prev_candle;
     const noOvernight = !!p.no_overnight_carry;
     const slopeAngle = p.slope_angle;
+    const slopeAngleShort = p.slope_angle_short;
     for (let i = 0; i < n; i++) {
       let lb = allowLong;
       let sb = allowShort;
       const v = angleVals[lo + i];
       if (!(Number.isFinite(v) && v >= slopeAngle)) lb = false;
-      if (!(Number.isFinite(v) && v <= -slopeAngle)) sb = false;
+      if (!(Number.isFinite(v) && v <= -slopeAngleShort)) sb = false;
       if (usePrevCandle) {
         if (i < 1) { lb = false; sb = false; }
         else {
@@ -719,7 +721,7 @@
       }
       slopeSeries.push({
         tf: emaSrc, period: p.ema_period1, lookback: p.slope_lookback,
-        angle: slopeAngle, points: pts,
+        angle: slopeAngle, angle_short: slopeAngleShort, points: pts,
       });
     }
     const markers = [];
