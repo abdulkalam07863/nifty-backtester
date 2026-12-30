@@ -403,6 +403,30 @@
       </section>
 
       <section class="control-group">
+        <h3>Crossover filter (extra)</h3>
+        <div class="filter-block">
+          <label class="toggle"><input type="checkbox" id="use_cross"><span>Use RSI + EMA crossover filter</span></label>
+        </div>
+        <p class="hint">Extra condition on top of the filters above. Long: every enabled RSI slot has previous RSI below its level and current RSI above its level; every enabled EMA slot has the previous close below that EMA and the current close above it. Short is the reverse. Needs at least one previous bar.</p>
+        <div class="row two">
+          <label>RSI prev below (long)
+            <input type="number" id="cross_rsi_prev_up" step="any" min="0" max="100" value="50">
+          </label>
+          <label>RSI current above (long)
+            <input type="number" id="cross_rsi_cross_up" step="any" min="0" max="100" value="50">
+          </label>
+        </div>
+        <div class="row two">
+          <label>RSI prev above (short)
+            <input type="number" id="cross_rsi_prev_down" step="any" min="0" max="100" value="50">
+          </label>
+          <label>RSI current below (short)
+            <input type="number" id="cross_rsi_cross_down" step="any" min="0" max="100" value="50">
+          </label>
+        </div>
+      </section>
+
+      <section class="control-group">
         <h3>Account</h3>
         <div class="row two">
           <label>Capital (₹)
@@ -668,8 +692,8 @@
 
 <script src="../static/vendor/lightweight-charts.standalone.production.js"></script>
 <script>window.NIFTY_BASE_URL = new URL('../', document.baseURI).href;</script>
-<script src="engine.js?v=11"></script>
-<script src="app.js?v=13"></script>
+<script src="engine.js?v=13"></script>
+<script src="app.js?v=14"></script>
   <script src="div-miner.js?v=15"></script>
 </body>
 </html>

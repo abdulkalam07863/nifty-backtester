@@ -16,6 +16,7 @@
     use_divergence: false, div_rsi_period: 14, div_pivot_width: 5,
     div_sl_points: 0, div_target_points: 0,
     no_overnight_carry: false,
+    use_cross: false, cross_rsi_prev_up: 50, cross_rsi_cross_up: 50, cross_rsi_prev_down: 50, cross_rsi_cross_down: 50,
     rsi_use1: false, rsi_tf1: '1D', rsi_period1: 14, rsi_long1: 50, rsi_short1: 50,
     rsi_use2: false, rsi_tf2: '240m', rsi_period2: 14, rsi_long2: 50, rsi_short2: 50,
     rsi_use3: false, rsi_tf3: '30m', rsi_period3: 14, rsi_long3: 50, rsi_short3: 50,
@@ -35,7 +36,8 @@
   const FIELD_IDS = ['timeframe', 'direction', 'start', 'end', 'exit_mode', 'use_prev_candle',
     'entry_time',
     'use_divergence', 'div_rsi_period', 'div_pivot_width', 'div_sl_points', 'div_target_points',
-    'no_overnight_carry'];
+    'no_overnight_carry',
+    'use_cross', 'cross_rsi_prev_up', 'cross_rsi_cross_up', 'cross_rsi_prev_down', 'cross_rsi_cross_down'];
   for (let i = 1; i <= 5; i++) {
     FIELD_IDS.push('rsi_use' + i, 'rsi_tf' + i, 'rsi_period' + i, 'rsi_long' + i, 'rsi_short' + i);
     FIELD_IDS.push('ema_use' + i, 'ema_tf' + i, 'ema_period' + i, 'ema_op' + i);
@@ -48,10 +50,11 @@
     'rsi_period5', 'rsi_long5', 'rsi_short5',
     'ema_period1', 'ema_period2', 'ema_period3', 'ema_period4', 'ema_period5',
     'div_rsi_period', 'div_pivot_width', 'div_sl_points', 'div_target_points',
+    'cross_rsi_prev_up', 'cross_rsi_cross_up', 'cross_rsi_prev_down', 'cross_rsi_cross_down',
     'capital', 'qty', 'slippage', 'sl_points', 'target_points', 'atr_trail_period', 'atr_trail_mult']);
   const BOOLS = new Set(['rsi_use1', 'rsi_use2', 'rsi_use3', 'rsi_use4', 'rsi_use5',
     'ema_use1', 'ema_use2', 'ema_use3', 'ema_use4', 'ema_use5', 'use_sl', 'use_target', 'use_prev_candle', 'use_divergence',
-    'no_overnight_carry']);
+    'no_overnight_carry', 'use_cross']);
 
   const EMA_COLORS = ['#42a5f5', '#ab47bc', '#ffca28', '#26a69a', '#ff7043'];
   const RSI_COLORS = ['#f59e0b', '#38bdf8', '#a78bfa', '#34d399', '#fb7185'];
@@ -218,6 +221,8 @@
       ['sl_points', 'Stop loss (points)'], ['target_points', 'Target (points)'],
       ['atr_trail_period', 'ATR trail period'], ['atr_trail_mult', 'ATR trail multiplier'],
       ['div_rsi_period', 'Divergence RSI period'], ['div_pivot_width', 'Divergence pivot width'],
+      ['cross_rsi_prev_up', 'RSI prev below (long)'], ['cross_rsi_cross_up', 'RSI current above (long)'],
+      ['cross_rsi_prev_down', 'RSI prev above (short)'], ['cross_rsi_cross_down', 'RSI current below (short)'],
     ];
     for (let i = 1; i <= 5; i++) {
       nums.push(['rsi_period' + i, 'RSI ' + i + ' period']);
@@ -235,7 +240,11 @@
     if (p.div_pivot_width < 1 || p.div_pivot_width > 50) return 'Divergence pivot width must be between 1 and 50.';
     if (p.div_sl_points < 0 || p.div_sl_points > 100000) return 'Divergence stop loss must be between 0 and 100000.';
     if (p.div_target_points < 0 || p.div_target_points > 100000) return 'Divergence target must be between 0 and 100000.';
-    let any = !!p.use_prev_candle || !!p.use_divergence;
+    if (p.cross_rsi_prev_up < 0 || p.cross_rsi_prev_up > 100) return 'RSI prev below (long) must be between 0 and 100.';
+    if (p.cross_rsi_cross_up < 0 || p.cross_rsi_cross_up > 100) return 'RSI current above (long) must be between 0 and 100.';
+    if (p.cross_rsi_prev_down < 0 || p.cross_rsi_prev_down > 100) return 'RSI prev above (short) must be between 0 and 100.';
+    if (p.cross_rsi_cross_down < 0 || p.cross_rsi_cross_down > 100) return 'RSI current below (short) must be between 0 and 100.';
+    let any = !!p.use_prev_candle || !!p.use_divergence || !!p.use_cross;
     for (let i = 1; i <= 5; i++) {
       if (p['rsi_use' + i] || p['ema_use' + i]) any = true;
     }
@@ -802,6 +811,7 @@
       ' · EMA ' + emaDesc +
       ' · Exit ' + (params.exit_mode === 'atr_trail' ? 'ATR trailing' : 'signal exit') +
       (params.use_prev_candle ? ' · Prev candle H/L filter on' : '') +
+      (params.use_cross ? ' · RSI/EMA crossover filter on' : '') +
       (params.use_divergence ? ' · RSI divergence on (RSI ' + params.div_rsi_period + ', pivot ' + params.div_pivot_width +
         (params.div_sl_points > 0 ? ', SL ' + params.div_sl_points : '') +
         (params.div_target_points > 0 ? ', target ' + params.div_target_points : '') + ')' : '');

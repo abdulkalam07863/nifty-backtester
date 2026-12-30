@@ -17,6 +17,7 @@
     direction: 'both', exit_mode: 'signal', use_prev_candle: false,
     entry_time: 'all',
     use_divergence: false, div_rsi_period: 14, div_pivot_width: 5,
+    use_cross: false, cross_rsi_prev_up: 50, cross_rsi_cross_up: 50, cross_rsi_prev_down: 50, cross_rsi_cross_down: 50,
     rsi_use1: false, rsi_tf1: '1D', rsi_period1: 14, rsi_long1: 50, rsi_short1: 50,
     rsi_use2: false, rsi_tf2: '240m', rsi_period2: 14, rsi_long2: 50, rsi_short2: 50,
     rsi_use3: false, rsi_tf3: '30m', rsi_period3: 14, rsi_long3: 50, rsi_short3: 50,
@@ -371,6 +372,11 @@
     p.atr_trail_period = asInt(p.atr_trail_period, 'ATR trail period', 1, 200);
     p.atr_trail_mult = asNum(p.atr_trail_mult, 'ATR trail multiplier', 0.05, 50);
     p.use_prev_candle = asBool(p.use_prev_candle);
+    p.use_cross = asBool(p.use_cross);
+    p.cross_rsi_prev_up = asNum(p.cross_rsi_prev_up, 'RSI prev below (long)', 0, 100);
+    p.cross_rsi_cross_up = asNum(p.cross_rsi_cross_up, 'RSI current above (long)', 0, 100);
+    p.cross_rsi_prev_down = asNum(p.cross_rsi_prev_down, 'RSI prev above (short)', 0, 100);
+    p.cross_rsi_cross_down = asNum(p.cross_rsi_cross_down, 'RSI current below (short)', 0, 100);
     p.use_divergence = asBool(p.use_divergence);
     p.no_overnight_carry = asBool(p.no_overnight_carry);
     p.div_rsi_period = asInt(p.div_rsi_period, 'Divergence RSI period', 2, 100);
@@ -502,8 +508,9 @@
     const shortOk = new Uint8Array(n);
     const usePrevCandle = !!p.use_prev_candle;
     const useDivergence = !!p.use_divergence;
+    const useCross = !!p.use_cross;
     const noOvernight = !!p.no_overnight_carry;
-    const hasStateFilters = rsiSlots.length > 0 || emaSlots.length > 0 || usePrevCandle;
+    const hasStateFilters = rsiSlots.length > 0 || emaSlots.length > 0 || usePrevCandle || useCross;
 
     for (let i = 0; i < n; i++) {
       let lb = allowLong;
@@ -513,6 +520,16 @@
           const v = s.vals[lo + i];
           if (!(Number.isFinite(v) && v > s.long)) lb = false;
           if (!(Number.isFinite(v) && v < s.short)) sb = false;
+        }
+        if (useCross && rsiSlots.length) {
+          for (const s of rsiSlots) {
+            const prevV = i > 0 ? s.vals[lo + i - 1] : NaN;
+            const curV = s.vals[lo + i];
+            if (!(Number.isFinite(prevV) && Number.isFinite(curV) &&
+                  prevV < p.cross_rsi_prev_up && curV > p.cross_rsi_cross_up)) lb = false;
+            if (!(Number.isFinite(prevV) && Number.isFinite(curV) &&
+                  prevV > p.cross_rsi_prev_down && curV < p.cross_rsi_cross_down)) sb = false;
+          }
         }
         if (emaSlots.length) {
           const first = emaSlots[0].vals[lo + i];
@@ -535,12 +552,25 @@
             if (!shortCond) sb = false;
           }
         }
+        if (useCross && emaSlots.length) {
+          for (const s of emaSlots) {
+            const prevEma = i > 0 ? s.vals[lo + i - 1] : NaN;
+            const curEma = s.vals[lo + i];
+            if (!(Number.isFinite(prevEma) && Number.isFinite(curEma) && i > 0 &&
+                  c[i - 1] < prevEma && c[i] > curEma)) lb = false;
+            if (!(Number.isFinite(prevEma) && Number.isFinite(curEma) && i > 0 &&
+                  c[i - 1] > prevEma && c[i] < curEma)) sb = false;
+          }
+        }
         if (usePrevCandle) {
           if (i < 1) { lb = false; sb = false; }
           else {
             if (!(c[i] > h[i - 1])) lb = false;
             if (!(c[i] < l[i - 1])) sb = false;
           }
+        }
+        if (useCross && !rsiSlots.length && !emaSlots.length) {
+          lb = false; sb = false;
         }
       } else if (!useDivergence) {
         lb = false; sb = false;
