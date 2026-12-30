@@ -33,6 +33,40 @@ html, body {
   min-height: 100vh;
 }
 
+.app-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+
+.app-nav a {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  background: #0a1219;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.app-nav a:hover {
+  border-color: #335068;
+  color: var(--text);
+  background: #12202c;
+}
+
+.app-nav a.active {
+  background: var(--accent);
+  border-color: transparent;
+  color: #04211d;
+}
+
 /* ------------------------------- sidebar */
 .sidebar {
   background: var(--panel);
